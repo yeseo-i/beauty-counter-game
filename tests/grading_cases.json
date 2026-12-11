@@ -1,0 +1,1521 @@
+{
+  "meta": {
+    "spec_version": "v1.2",
+    "notes": [
+      "조건 이름과 값은 SPEC 2.1 표기(톤: 웜/쿨, 밝기: 밝음/중간/어두움, 분위기: 선명/차분, 예산: 저가/중가/고가)를 쓴다. inventory의 tone warm/cool은 웜/쿨로 읽는다.",
+      "questions는 SPEC 4.1/4.2의 질문 문장 그대로이며 물어본 순서다.",
+      "asked_conditions는 물어본 조건 질문의 조건을 물어본 순서대로 적는다. 첫마디에 나온 조건을 다시 물은 경우도 포함한다(점수는 0). 상관없는 질문은 넣지 않는다.",
+      "violated_conditions, mistake_conditions는 톤, 밝기, 분위기, 예산 순서로 적는다. 비교는 집합으로 해도 된다.",
+      "hint는 점수에 영향이 없다(SPEC 15장)."
+    ]
+  },
+  "cases": [
+    {
+      "case_id": "G01",
+      "purpose": "쉬움·가격 민감형 완벽한 플레이(100점)",
+      "difficulty": "쉬움",
+      "hint": false,
+      "customer": {
+        "type": "가격 민감형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "밝음",
+          "분위기": "차분",
+          "예산": "저가"
+        },
+        "first_words_condition": "톤"
+      },
+      "shelf": [
+        "852-0",
+        "114-1",
+        "759-7",
+        "884-4",
+        "853-17",
+        "864-13",
+        "766-7",
+        "516-91",
+        "59-11"
+      ],
+      "questions": [
+        "생각하신 가격대가 있으세요?",
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?"
+      ],
+      "recommended_shade_id": "884-4",
+      "expected": {
+        "asked_conditions": [
+          "예산",
+          "밝기",
+          "분위기"
+        ],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 40,
+          "total": 100
+        },
+        "mistake_conditions": []
+      }
+    },
+    {
+      "case_id": "G02",
+      "purpose": "보통·톤 확실형 완벽한 플레이(100점), 힌트 켬",
+      "difficulty": "보통",
+      "hint": true,
+      "customer": {
+        "type": "톤 확실형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "중간",
+          "분위기": "선명",
+          "예산": "중가"
+        },
+        "first_words_condition": "밝기"
+      },
+      "shelf": [
+        "869-2",
+        "516-18",
+        "759-9",
+        "762-22",
+        "92-10",
+        "58-4",
+        "759-8",
+        "78-9",
+        "106-7"
+      ],
+      "questions": [
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?",
+        "생각하신 가격대가 있으세요?"
+      ],
+      "recommended_shade_id": "106-7",
+      "expected": {
+        "asked_conditions": [
+          "톤",
+          "분위기",
+          "예산"
+        ],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 40,
+          "total": 100
+        },
+        "mistake_conditions": []
+      }
+    },
+    {
+      "case_id": "G03",
+      "purpose": "어려움·밝기 까다로움형 완벽한 플레이(100점)",
+      "difficulty": "어려움",
+      "hint": false,
+      "customer": {
+        "type": "밝기 까다로움형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "어두움",
+          "분위기": "차분",
+          "예산": "고가"
+        },
+        "first_words_condition": "분위기"
+      },
+      "shelf": [
+        "669-0",
+        "107-2",
+        "755-1",
+        "852-15",
+        "661-1",
+        "94-4",
+        "663-0",
+        "516-45",
+        "516-112"
+      ],
+      "questions": [
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "생각하신 가격대가 있으세요?"
+      ],
+      "recommended_shade_id": "516-112",
+      "expected": {
+        "asked_conditions": [
+          "밝기",
+          "톤",
+          "예산"
+        ],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 40,
+          "total": 100
+        },
+        "mistake_conditions": []
+      }
+    },
+    {
+      "case_id": "G04",
+      "purpose": "어려움·분위기 중시형 완벽한 플레이(100점), 힌트 켬",
+      "difficulty": "어려움",
+      "hint": true,
+      "customer": {
+        "type": "분위기 중시형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "중간",
+          "분위기": "선명",
+          "예산": "고가"
+        },
+        "first_words_condition": "예산"
+      },
+      "shelf": [
+        "519-2",
+        "765-0",
+        "665-14",
+        "516-46",
+        "515-2",
+        "753-8",
+        "69-0",
+        "107-0",
+        "516-41"
+      ],
+      "questions": [
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?",
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?"
+      ],
+      "recommended_shade_id": "753-8",
+      "expected": {
+        "asked_conditions": [
+          "분위기",
+          "톤",
+          "밝기"
+        ],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 40,
+          "total": 100
+        },
+        "mistake_conditions": []
+      }
+    },
+    {
+      "case_id": "G05",
+      "purpose": "질문은 다 했지만 핵심 조건(예산)만 다른 헷갈리는 오답 추천",
+      "difficulty": "보통",
+      "hint": false,
+      "customer": {
+        "type": "가격 민감형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "밝음",
+          "분위기": "선명",
+          "예산": "고가"
+        },
+        "first_words_condition": "분위기"
+      },
+      "shelf": [
+        "660-23",
+        "60-17",
+        "61-6",
+        "665-15",
+        "78-3",
+        "666-7",
+        "853-11",
+        "863-2",
+        "669-0"
+      ],
+      "questions": [
+        "생각하신 가격대가 있으세요?",
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?"
+      ],
+      "recommended_shade_id": "78-3",
+      "expected": {
+        "asked_conditions": [
+          "예산",
+          "톤",
+          "밝기"
+        ],
+        "violated_conditions": [
+          "예산"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 40,
+          "total": 60
+        },
+        "mistake_conditions": [
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G06",
+      "purpose": "질문은 다 했지만 핵심이 아닌 조건(밝기)만 다른 헷갈리는 오답 추천",
+      "difficulty": "어려움",
+      "hint": false,
+      "customer": {
+        "type": "톤 확실형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "어두움",
+          "분위기": "차분",
+          "예산": "저가"
+        },
+        "first_words_condition": "예산"
+      },
+      "shelf": [
+        "410-0",
+        "58-21",
+        "59-8",
+        "888-4",
+        "882-0",
+        "858-1",
+        "856-3",
+        "864-14",
+        "1047-4"
+      ],
+      "questions": [
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?"
+      ],
+      "recommended_shade_id": "888-4",
+      "expected": {
+        "asked_conditions": [
+          "톤",
+          "밝기",
+          "분위기"
+        ],
+        "violated_conditions": [
+          "밝기"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 40,
+          "total": 60
+        },
+        "mistake_conditions": [
+          "밝기"
+        ]
+      }
+    },
+    {
+      "case_id": "G07",
+      "purpose": "첫마디에 나온 조건(톤)만 어긴 추천: 묻지 않아도 되는 조건이지만 어겼으므로 실수",
+      "difficulty": "어려움",
+      "hint": true,
+      "customer": {
+        "type": "밝기 까다로움형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "밝음",
+          "분위기": "선명",
+          "예산": "저가"
+        },
+        "first_words_condition": "톤"
+      },
+      "shelf": [
+        "58-2",
+        "58-18",
+        "870-2",
+        "864-13",
+        "667-4",
+        "860-2",
+        "83-3",
+        "83-8",
+        "867-8"
+      ],
+      "questions": [
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?",
+        "생각하신 가격대가 있으세요?"
+      ],
+      "recommended_shade_id": "867-8",
+      "expected": {
+        "asked_conditions": [
+          "밝기",
+          "분위기",
+          "예산"
+        ],
+        "violated_conditions": [
+          "톤"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 40,
+          "total": 60
+        },
+        "mistake_conditions": [
+          "톤"
+        ]
+      }
+    },
+    {
+      "case_id": "G08",
+      "purpose": "핵심 조건(분위기)을 묻고도 그 조건만 다른 헷갈리는 오답 추천",
+      "difficulty": "보통",
+      "hint": false,
+      "customer": {
+        "type": "분위기 중시형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "밝음",
+          "분위기": "선명",
+          "예산": "중가"
+        },
+        "first_words_condition": "밝기"
+      },
+      "shelf": [
+        "64-20",
+        "865-3",
+        "759-4",
+        "759-3",
+        "60-22",
+        "89-2",
+        "64-15",
+        "73-2",
+        "762-24"
+      ],
+      "questions": [
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?",
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "생각하신 가격대가 있으세요?"
+      ],
+      "recommended_shade_id": "73-2",
+      "expected": {
+        "asked_conditions": [
+          "분위기",
+          "톤",
+          "예산"
+        ],
+        "violated_conditions": [
+          "분위기"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 40,
+          "total": 60
+        },
+        "mistake_conditions": [
+          "분위기"
+        ]
+      }
+    },
+    {
+      "case_id": "G09",
+      "purpose": "질문은 다 했지만 조건 2개(밝기·예산)를 어긴 확실한 오답 추천",
+      "difficulty": "쉬움",
+      "hint": false,
+      "customer": {
+        "type": "톤 확실형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "중간",
+          "분위기": "차분",
+          "예산": "저가"
+        },
+        "first_words_condition": "분위기"
+      },
+      "shelf": [
+        "668-7",
+        "72-1",
+        "59-3",
+        "64-16",
+        "1047-1",
+        "762-2",
+        "755-12",
+        "58-5",
+        "1046-18"
+      ],
+      "questions": [
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "생각하신 가격대가 있으세요?"
+      ],
+      "recommended_shade_id": "755-12",
+      "expected": {
+        "asked_conditions": [
+          "톤",
+          "밝기",
+          "예산"
+        ],
+        "violated_conditions": [
+          "밝기",
+          "예산"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 0,
+          "questions": 40,
+          "total": 40
+        },
+        "mistake_conditions": [
+          "밝기",
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G10",
+      "purpose": "질문은 다 했지만 조건 3개(톤·분위기·예산)를 어긴 확실한 오답 추천",
+      "difficulty": "보통",
+      "hint": true,
+      "customer": {
+        "type": "밝기 까다로움형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "중간",
+          "분위기": "차분",
+          "예산": "고가"
+        },
+        "first_words_condition": "톤"
+      },
+      "shelf": [
+        "91-3",
+        "758-3",
+        "97-7",
+        "519-0",
+        "852-24",
+        "624-3",
+        "516-35",
+        "868-11",
+        "758-14"
+      ],
+      "questions": [
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?",
+        "생각하신 가격대가 있으세요?"
+      ],
+      "recommended_shade_id": "91-3",
+      "expected": {
+        "asked_conditions": [
+          "밝기",
+          "분위기",
+          "예산"
+        ],
+        "violated_conditions": [
+          "톤",
+          "분위기",
+          "예산"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 0,
+          "questions": 40,
+          "total": 40
+        },
+        "mistake_conditions": [
+          "톤",
+          "분위기",
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G11",
+      "purpose": "질문은 다 했지만 조건 4개를 모두 어긴 추천",
+      "difficulty": "쉬움",
+      "hint": false,
+      "customer": {
+        "type": "분위기 중시형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "어두움",
+          "분위기": "선명",
+          "예산": "중가"
+        },
+        "first_words_condition": "톤"
+      },
+      "shelf": [
+        "106-3",
+        "516-63",
+        "70-0",
+        "101-3",
+        "98-5",
+        "91-4",
+        "666-8",
+        "869-3",
+        "853-16"
+      ],
+      "questions": [
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?",
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "생각하신 가격대가 있으세요?"
+      ],
+      "recommended_shade_id": "666-8",
+      "expected": {
+        "asked_conditions": [
+          "분위기",
+          "밝기",
+          "예산"
+        ],
+        "violated_conditions": [
+          "톤",
+          "밝기",
+          "분위기",
+          "예산"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 0,
+          "questions": 40,
+          "total": 40
+        },
+        "mistake_conditions": [
+          "톤",
+          "밝기",
+          "분위기",
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G12",
+      "purpose": "정답을 골랐지만 핵심 조건(예산)을 묻지 않음, 질문 2번",
+      "difficulty": "쉬움",
+      "hint": false,
+      "customer": {
+        "type": "가격 민감형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "중간",
+          "분위기": "선명",
+          "예산": "저가"
+        },
+        "first_words_condition": "밝기"
+      },
+      "shelf": [
+        "870-24",
+        "851-11",
+        "861-1",
+        "854-14",
+        "759-10",
+        "870-26",
+        "516-41",
+        "85-7",
+        "1044-2"
+      ],
+      "questions": [
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?"
+      ],
+      "recommended_shade_id": "861-1",
+      "expected": {
+        "asked_conditions": [
+          "톤",
+          "분위기"
+        ],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 20,
+          "total": 80
+        },
+        "mistake_conditions": [
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G13",
+      "purpose": "핵심 조건(톤)을 묻지 않고 그 조건을 어김(실수 1번), 상관없는 질문 포함",
+      "difficulty": "보통",
+      "hint": false,
+      "customer": {
+        "type": "톤 확실형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "밝음",
+          "분위기": "차분",
+          "예산": "고가"
+        },
+        "first_words_condition": "예산"
+      },
+      "shelf": [
+        "759-9",
+        "94-1",
+        "872-1",
+        "757-0",
+        "105-0",
+        "516-32",
+        "853-17",
+        "516-105",
+        "850-9"
+      ],
+      "questions": [
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?",
+        "어디 가실 때 바르실 거예요?"
+      ],
+      "recommended_shade_id": "516-105",
+      "expected": {
+        "asked_conditions": [
+          "밝기",
+          "분위기"
+        ],
+        "violated_conditions": [
+          "톤"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 20,
+          "total": 40
+        },
+        "mistake_conditions": [
+          "톤"
+        ]
+      }
+    },
+    {
+      "case_id": "G14",
+      "purpose": "핵심 조건(밝기) 대신 상관없는 질문을 하고 밝기를 어김(실수 1번)",
+      "difficulty": "어려움",
+      "hint": true,
+      "customer": {
+        "type": "밝기 까다로움형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "어두움",
+          "분위기": "선명",
+          "예산": "중가"
+        },
+        "first_words_condition": "분위기"
+      },
+      "shelf": [
+        "875-2",
+        "114-1",
+        "55-4",
+        "91-2",
+        "515-5",
+        "764-4",
+        "60-19",
+        "515-4",
+        "75-12"
+      ],
+      "questions": [
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "생각하신 가격대가 있으세요?",
+        "주로 어떤 브랜드 쓰세요?"
+      ],
+      "recommended_shade_id": "875-2",
+      "expected": {
+        "asked_conditions": [
+          "톤",
+          "예산"
+        ],
+        "violated_conditions": [
+          "밝기"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 20,
+          "total": 40
+        },
+        "mistake_conditions": [
+          "밝기"
+        ]
+      }
+    },
+    {
+      "case_id": "G15",
+      "purpose": "첫마디에 나온 밝기를 다시 묻고 핵심 조건(분위기)은 묻지 않았지만 정답 추천",
+      "difficulty": "어려움",
+      "hint": false,
+      "customer": {
+        "type": "분위기 중시형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "밝음",
+          "분위기": "차분",
+          "예산": "중가"
+        },
+        "first_words_condition": "밝기"
+      },
+      "shelf": [
+        "69-2",
+        "75-2",
+        "55-3",
+        "101-1",
+        "77-11",
+        "73-1",
+        "68-3",
+        "673-1",
+        "60-17"
+      ],
+      "questions": [
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "생각하신 가격대가 있으세요?",
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?"
+      ],
+      "recommended_shade_id": "77-11",
+      "expected": {
+        "asked_conditions": [
+          "톤",
+          "예산",
+          "밝기"
+        ],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 20,
+          "total": 80
+        },
+        "mistake_conditions": [
+          "분위기"
+        ]
+      }
+    },
+    {
+      "case_id": "G16",
+      "purpose": "첫마디 조건(분위기)을 다시 묻느라 밝기를 못 묻고 밝기를 어김(실수 1번)",
+      "difficulty": "보통",
+      "hint": false,
+      "customer": {
+        "type": "가격 민감형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "중간",
+          "분위기": "선명",
+          "예산": "저가"
+        },
+        "first_words_condition": "분위기"
+      },
+      "shelf": [
+        "852-22",
+        "58-23",
+        "852-5",
+        "870-26",
+        "870-10",
+        "92-11",
+        "516-89",
+        "516-55",
+        "865-13"
+      ],
+      "questions": [
+        "생각하신 가격대가 있으세요?",
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?"
+      ],
+      "recommended_shade_id": "865-13",
+      "expected": {
+        "asked_conditions": [
+          "예산",
+          "톤",
+          "분위기"
+        ],
+        "violated_conditions": [
+          "밝기"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 30,
+          "total": 50
+        },
+        "mistake_conditions": [
+          "밝기"
+        ]
+      }
+    },
+    {
+      "case_id": "G17",
+      "purpose": "정답을 골랐지만 첫마디 조건 재질문과 상관없는 질문으로 분위기·예산을 못 물음",
+      "difficulty": "쉬움",
+      "hint": true,
+      "customer": {
+        "type": "톤 확실형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "밝음",
+          "분위기": "차분",
+          "예산": "중가"
+        },
+        "first_words_condition": "밝기"
+      },
+      "shelf": [
+        "754-6",
+        "66-3",
+        "89-3",
+        "666-15",
+        "672-14",
+        "867-4",
+        "866-9",
+        "659-2",
+        "60-12"
+      ],
+      "questions": [
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "촉촉한 제형을 좋아하세요?"
+      ],
+      "recommended_shade_id": "60-12",
+      "expected": {
+        "asked_conditions": [
+          "톤",
+          "밝기"
+        ],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 20,
+          "total": 80
+        },
+        "mistake_conditions": [
+          "분위기",
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G18",
+      "purpose": "질문을 하나도 안 했지만 정답 추천",
+      "difficulty": "쉬움",
+      "hint": false,
+      "customer": {
+        "type": "밝기 까다로움형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "밝음",
+          "분위기": "선명",
+          "예산": "고가"
+        },
+        "first_words_condition": "예산"
+      },
+      "shelf": [
+        "850-10",
+        "58-24",
+        "666-20",
+        "622-5",
+        "853-5",
+        "659-2",
+        "70-6",
+        "770-0",
+        "770-1"
+      ],
+      "questions": [],
+      "recommended_shade_id": "659-2",
+      "expected": {
+        "asked_conditions": [],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 0,
+          "total": 60
+        },
+        "mistake_conditions": [
+          "톤",
+          "밝기",
+          "분위기"
+        ]
+      }
+    },
+    {
+      "case_id": "G19",
+      "purpose": "질문 없이 핵심 조건(분위기)만 다른 헷갈리는 오답 추천",
+      "difficulty": "보통",
+      "hint": false,
+      "customer": {
+        "type": "분위기 중시형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "어두움",
+          "분위기": "차분",
+          "예산": "저가"
+        },
+        "first_words_condition": "예산"
+      },
+      "shelf": [
+        "879-1",
+        "658-12",
+        "866-10",
+        "96-2",
+        "98-6",
+        "868-2",
+        "864-23",
+        "855-10",
+        "858-1"
+      ],
+      "questions": [],
+      "recommended_shade_id": "868-2",
+      "expected": {
+        "asked_conditions": [],
+        "violated_conditions": [
+          "분위기"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 0,
+          "total": 20
+        },
+        "mistake_conditions": [
+          "톤",
+          "밝기",
+          "분위기"
+        ]
+      }
+    },
+    {
+      "case_id": "G20",
+      "purpose": "질문 없이 핵심 조건(예산)만 다른 헷갈리는 오답 추천, 힌트 켬",
+      "difficulty": "어려움",
+      "hint": true,
+      "customer": {
+        "type": "가격 민감형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "중간",
+          "분위기": "차분",
+          "예산": "고가"
+        },
+        "first_words_condition": "톤"
+      },
+      "shelf": [
+        "862-7",
+        "1046-11",
+        "665-1",
+        "658-8",
+        "95-3",
+        "519-9",
+        "411-4",
+        "672-3",
+        "515-3"
+      ],
+      "questions": [],
+      "recommended_shade_id": "1046-11",
+      "expected": {
+        "asked_conditions": [],
+        "violated_conditions": [
+          "예산"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 0,
+          "total": 20
+        },
+        "mistake_conditions": [
+          "밝기",
+          "분위기",
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G21",
+      "purpose": "질문 없이 확실한 오답 추천(0점), 어기고 묻지도 않은 조건 2개",
+      "difficulty": "쉬움",
+      "hint": false,
+      "customer": {
+        "type": "분위기 중시형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "어두움",
+          "분위기": "차분",
+          "예산": "중가"
+        },
+        "first_words_condition": "톤"
+      },
+      "shelf": [
+        "759-7",
+        "73-7",
+        "59-6",
+        "877-0",
+        "863-10",
+        "516-83",
+        "660-29",
+        "78-5",
+        "516-29"
+      ],
+      "questions": [],
+      "recommended_shade_id": "660-29",
+      "expected": {
+        "asked_conditions": [],
+        "violated_conditions": [
+          "분위기",
+          "예산"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 0,
+          "questions": 0,
+          "total": 0
+        },
+        "mistake_conditions": [
+          "밝기",
+          "분위기",
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G22",
+      "purpose": "핵심 조건만 한 번 묻고 정답 추천(질문 1번)",
+      "difficulty": "어려움",
+      "hint": false,
+      "customer": {
+        "type": "톤 확실형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "밝음",
+          "분위기": "선명",
+          "예산": "고가"
+        },
+        "first_words_condition": "분위기"
+      },
+      "shelf": [
+        "766-2",
+        "516-34",
+        "519-8",
+        "516-8",
+        "850-10",
+        "666-9",
+        "756-3",
+        "666-7",
+        "999-1"
+      ],
+      "questions": [
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?"
+      ],
+      "recommended_shade_id": "666-7",
+      "expected": {
+        "asked_conditions": [
+          "톤"
+        ],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 20,
+          "total": 80
+        },
+        "mistake_conditions": [
+          "밝기",
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G23",
+      "purpose": "질문 1번(예산)만 하고 묻지 않은 핵심 조건(밝기)을 어김",
+      "difficulty": "보통",
+      "hint": true,
+      "customer": {
+        "type": "밝기 까다로움형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "어두움",
+          "분위기": "선명",
+          "예산": "저가"
+        },
+        "first_words_condition": "분위기"
+      },
+      "shelf": [
+        "516-79",
+        "1047-2",
+        "880-9",
+        "515-1",
+        "856-4",
+        "855-5",
+        "867-6",
+        "90-14",
+        "77-1"
+      ],
+      "questions": [
+        "생각하신 가격대가 있으세요?"
+      ],
+      "recommended_shade_id": "856-4",
+      "expected": {
+        "asked_conditions": [
+          "예산"
+        ],
+        "violated_conditions": [
+          "밝기"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 10,
+          "total": 30
+        },
+        "mistake_conditions": [
+          "톤",
+          "밝기"
+        ]
+      }
+    },
+    {
+      "case_id": "G24",
+      "purpose": "상관없는 질문만 3번 하고 정답 추천",
+      "difficulty": "쉬움",
+      "hint": false,
+      "customer": {
+        "type": "가격 민감형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "밝음",
+          "분위기": "선명",
+          "예산": "중가"
+        },
+        "first_words_condition": "밝기"
+      },
+      "shelf": [
+        "69-1",
+        "92-10",
+        "660-16",
+        "668-4",
+        "65-2",
+        "863-0",
+        "93-0",
+        "516-83",
+        "868-11"
+      ],
+      "questions": [
+        "주로 어떤 브랜드 쓰세요?",
+        "어디 가실 때 바르실 거예요?",
+        "촉촉한 제형을 좋아하세요?"
+      ],
+      "recommended_shade_id": "863-0",
+      "expected": {
+        "asked_conditions": [],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 0,
+          "total": 60
+        },
+        "mistake_conditions": [
+          "톤",
+          "분위기",
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G25",
+      "purpose": "예산을 묻고도 예산만 다른 헷갈리는 오답 추천(핵심이 아닌 조건)",
+      "difficulty": "어려움",
+      "hint": false,
+      "customer": {
+        "type": "분위기 중시형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "밝음",
+          "분위기": "차분",
+          "예산": "저가"
+        },
+        "first_words_condition": "톤"
+      },
+      "shelf": [
+        "864-12",
+        "852-23",
+        "884-1",
+        "865-16",
+        "753-0",
+        "853-12",
+        "852-1",
+        "867-10",
+        "860-2"
+      ],
+      "questions": [
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?",
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "생각하신 가격대가 있으세요?"
+      ],
+      "recommended_shade_id": "753-0",
+      "expected": {
+        "asked_conditions": [
+          "분위기",
+          "밝기",
+          "예산"
+        ],
+        "violated_conditions": [
+          "예산"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 40,
+          "total": 60
+        },
+        "mistake_conditions": [
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G26",
+      "purpose": "첫마디 조건을 다시 묻고 그 조건(분위기)과 묻지 않은 밝기를 함께 어김",
+      "difficulty": "보통",
+      "hint": false,
+      "customer": {
+        "type": "톤 확실형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "어두움",
+          "분위기": "선명",
+          "예산": "고가"
+        },
+        "first_words_condition": "분위기"
+      },
+      "shelf": [
+        "82-0",
+        "516-45",
+        "59-9",
+        "754-2",
+        "92-8",
+        "754-8",
+        "661-0",
+        "660-21",
+        "516-54"
+      ],
+      "questions": [
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "생각하신 가격대가 있으세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?"
+      ],
+      "recommended_shade_id": "661-0",
+      "expected": {
+        "asked_conditions": [
+          "톤",
+          "예산",
+          "분위기"
+        ],
+        "violated_conditions": [
+          "밝기",
+          "분위기"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 0,
+          "questions": 30,
+          "total": 30
+        },
+        "mistake_conditions": [
+          "밝기",
+          "분위기"
+        ]
+      }
+    },
+    {
+      "case_id": "G27",
+      "purpose": "예산을 묻지 않고 확실한 오답 추천: 첫마디 조건 위반과 묻지 않은 조건 위반이 섞임",
+      "difficulty": "쉬움",
+      "hint": true,
+      "customer": {
+        "type": "밝기 까다로움형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "중간",
+          "분위기": "차분",
+          "예산": "고가"
+        },
+        "first_words_condition": "분위기"
+      },
+      "shelf": [
+        "78-3",
+        "659-4",
+        "765-8",
+        "1044-12",
+        "1047-6",
+        "59-10",
+        "766-10",
+        "1046-28",
+        "879-1"
+      ],
+      "questions": [
+        "밝은 색과 진한 색 중 어떤 쪽을 좋아하세요?",
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "어디 가실 때 바르실 거예요?"
+      ],
+      "recommended_shade_id": "1046-28",
+      "expected": {
+        "asked_conditions": [
+          "밝기",
+          "톤"
+        ],
+        "violated_conditions": [
+          "분위기",
+          "예산"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 0,
+          "questions": 30,
+          "total": 30
+        },
+        "mistake_conditions": [
+          "분위기",
+          "예산"
+        ]
+      }
+    },
+    {
+      "case_id": "G28",
+      "purpose": "어려움 진열대에서 질문은 다 했지만 분위기만 다른 헷갈리는 오답 추천",
+      "difficulty": "어려움",
+      "hint": false,
+      "customer": {
+        "type": "가격 민감형",
+        "conditions": {
+          "톤": "웜",
+          "밝기": "중간",
+          "분위기": "차분",
+          "예산": "중가"
+        },
+        "first_words_condition": "밝기"
+      },
+      "shelf": [
+        "64-10",
+        "58-10",
+        "516-41",
+        "853-5",
+        "60-21",
+        "77-5",
+        "75-15",
+        "411-5",
+        "78-7"
+      ],
+      "questions": [
+        "생각하신 가격대가 있으세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?",
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?"
+      ],
+      "recommended_shade_id": "60-21",
+      "expected": {
+        "asked_conditions": [
+          "예산",
+          "분위기",
+          "톤"
+        ],
+        "violated_conditions": [
+          "분위기"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 40,
+          "total": 60
+        },
+        "mistake_conditions": [
+          "분위기"
+        ]
+      }
+    },
+    {
+      "case_id": "G29",
+      "purpose": "정답을 골랐지만 핵심이 아닌 조건(밝기)을 묻지 않음, 질문 2번(90점)",
+      "difficulty": "보통",
+      "hint": false,
+      "customer": {
+        "type": "분위기 중시형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "중간",
+          "분위기": "선명",
+          "예산": "고가"
+        },
+        "first_words_condition": "예산"
+      },
+      "shelf": [
+        "70-4",
+        "758-11",
+        "519-14",
+        "69-6",
+        "660-8",
+        "516-96",
+        "753-15",
+        "658-17",
+        "55-7"
+      ],
+      "questions": [
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?",
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?"
+      ],
+      "recommended_shade_id": "516-96",
+      "expected": {
+        "asked_conditions": [
+          "분위기",
+          "톤"
+        ],
+        "violated_conditions": [],
+        "is_correct": true,
+        "score": {
+          "recommendation": 60,
+          "questions": 30,
+          "total": 90
+        },
+        "mistake_conditions": [
+          "밝기"
+        ]
+      }
+    },
+    {
+      "case_id": "G30",
+      "purpose": "상관없는 질문 때문에 예산을 못 묻고 예산을 어김(실수 1번)",
+      "difficulty": "어려움",
+      "hint": true,
+      "customer": {
+        "type": "톤 확실형",
+        "conditions": {
+          "톤": "쿨",
+          "밝기": "중간",
+          "분위기": "차분",
+          "예산": "중가"
+        },
+        "first_words_condition": "밝기"
+      },
+      "shelf": [
+        "66-2",
+        "764-0",
+        "93-0",
+        "70-7",
+        "668-5",
+        "55-8",
+        "65-1",
+        "762-3",
+        "84-0"
+      ],
+      "questions": [
+        "촉촉한 제형을 좋아하세요?",
+        "평소 쿨톤, 웜톤 중 어느 쪽이 잘 받으세요?",
+        "생기 있고 또렷한 느낌이 좋으세요, 차분한 느낌이 좋으세요?"
+      ],
+      "recommended_shade_id": "668-5",
+      "expected": {
+        "asked_conditions": [
+          "톤",
+          "분위기"
+        ],
+        "violated_conditions": [
+          "예산"
+        ],
+        "is_correct": false,
+        "score": {
+          "recommendation": 20,
+          "questions": 30,
+          "total": 50
+        },
+        "mistake_conditions": [
+          "예산"
+        ]
+      }
+    }
+  ]
+}
