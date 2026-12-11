@@ -1,0 +1,12 @@
+.env
+data/raw/*
+!data/raw/.gitkeep
+records/
+node_modules/
+dist/
+build/
+__pycache__/
+.venv/
+*.mp4
+*.mov
+.DS_Store
