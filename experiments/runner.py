@@ -69,18 +69,32 @@ def _jsonable(value):
 
 
 def run_session(method_name, user, seed, run_id):
-    """15 round records for one (method, virtual user, seed)."""
+    """15 round records for one (method, virtual user, seed) (SPEC 13)."""
+    return run_custom_session(method_name, seed, run_id, rounds=ROUNDS,
+                              start_difficulty=START_DIFFICULTY,
+                              user_for_round=lambda round_no, records: user,
+                              player=player_id(user))
+
+
+def run_custom_session(method_name, seed, run_id, *, rounds, start_difficulty,
+                       user_for_round, player):
+    """Round records for one session.
+
+    user_for_round(round_no, records so far) -> "A"/"B"/"C"/"P": which virtual
+    user acts in that round (SPEC 17 scenarios). Only the runner calls it; the
+    coach sees coach_view(records) and nothing else.
+    """
     method = METHODS[method_name]
     records = []
 
-    first = play_round(user, seed, 1, None, START_DIFFICULTY)  # type drawn (11.4)
-    start = {"customer_type": first.customer.type, "difficulty": START_DIFFICULTY,
+    first = play_round(user_for_round(1, records), seed, 1, None, start_difficulty)  # type drawn (11.4)
+    start = {"customer_type": first.customer.type, "difficulty": start_difficulty,
              "hint": False, "level_up": False, "target_weakness": NONE, "reason": START_REASON}
     records.append(build_record(run_id=run_id, method=method_name, round_result=first,
-                                player_id=player_id(user), decision=start,
+                                player_id=player, decision=start,
                                 decider=DECIDER_START, hint=False))
 
-    for round_no in range(2, ROUNDS + 1):
+    for round_no in range(2, rounds + 1):
         history = coach_view(records)
         raw = method.decide(history, seed, round_no)
         previous = records[-1]["settings"]["difficulty"]
@@ -94,9 +108,10 @@ def run_session(method_name, user, seed, run_id):
         else:
             raise RuntimeError(f"{method_name} made an invalid decision in round {round_no}: {why}")
 
+        user = user_for_round(round_no, records)
         result = play_round(user, seed, round_no, decision["customer_type"], decision["difficulty"])
         records.append(build_record(run_id=run_id, method=method_name, round_result=result,
-                                    player_id=player_id(user), decision=decision,
+                                    player_id=player, decision=decision,
                                     decider=decider, hint=decision["hint"],
                                     ai_original=ai_original, invalid_reasons=invalid))
     return records

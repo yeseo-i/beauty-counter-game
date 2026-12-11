@@ -97,7 +97,7 @@ class VirtualUser:
         return questions, rng.choice(candidates)
 
 
-# SPEC 10.2
+# SPEC 10.2 (A, B, C) and 17.3 (P, used only by the extended experiment)
 VIRTUAL_USERS = {
     "A": VirtualUser("A", "예산을 묻지 않음", "budget",
                      never_ask=frozenset({BUDGET}), ignored_in_recommendation=frozenset()),
@@ -105,4 +105,6 @@ VIRTUAL_USERS = {
                      never_ask=frozenset(), ignored_in_recommendation=frozenset({BRIGHTNESS})),
     "C": VirtualUser("C", "분위기를 무시함", "mood",
                      never_ask=frozenset({MOOD}), ignored_in_recommendation=frozenset({MOOD})),
+    "P": VirtualUser("P", "완벽", "none",
+                     never_ask=frozenset(), ignored_in_recommendation=frozenset()),
 }
