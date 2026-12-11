@@ -6,7 +6,7 @@
 Business Agent Design 수업 Project 2이다.
 
 - Project 1(`/home/yeseo/workspaces/personal-color-makeup`)의 데이터를 가져와 쓰지만, 저장소는 새로 만들었다.
-- 제품 범위는 일단 립스틱·블러셔·아이섀도 전부다. 데이터 단계에서 조건 조합별 개수를 보고 최종 확정한다.
+- 제품 범위는 립스틱만이다 (2026-12-11 결정, 근거는 docs/decisions.md). 블러셔·아이섀도는 분석만 했고 쓰지 않는다.
 
 ## 폴더 역할
 
@@ -18,6 +18,8 @@ Business Agent Design 수업 Project 2이다.
 | `data/raw/` | 원본 데이터. 내용은 gitignore 대상이고 `.gitkeep`만 올린다. |
 | `experiments/` | 비교 실험 코드와 결과 요약. |
 | `docs/` | 게임 규칙 명세 `SPEC.md` 등 문서. |
+
+기준값은 scripts/inventory_rules.py, 진열대 재고는 data/inventory.json을 쓴다. 게임 코드에서 기준값을 다시 계산하거나 따로 적지 않는다.
 
 ## 작업 규칙
 
