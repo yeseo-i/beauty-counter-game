@@ -11,3 +11,4 @@ __pycache__/
 *.mov
 .DS_Store
 data/products.json
+experiments/runs/

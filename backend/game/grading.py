@@ -126,6 +126,16 @@ def _validate_questions(questions):
         seen.add(q)
 
 
+def mistake_conditions(first_words_condition, asked_conditions, violated_conditions):
+    """SPEC 9.2: a condition is a mistake if violated, or not in the first words and not asked.
+
+    Counted once per condition per play. Returned in SPEC 2.1 order.
+    """
+    not_asked_hidden = {c for c in CONDITIONS
+                        if c != first_words_condition and c not in asked_conditions}
+    return _ordered(set(violated_conditions) | not_asked_hidden)
+
+
 def grade(customer, shelf, questions, recommended_shade_id):
     """Grade one play. See module docstring."""
     shades = load_shades()
@@ -158,10 +168,7 @@ def grade(customer, shelf, questions, recommended_shade_id):
     else:
         rec_score = SCORE_TWO_OR_MORE_WRONG
 
-    # SPEC 9.2: a condition is a mistake if violated, or hidden and not asked.
-    # Counted once per condition per play.
-    not_asked_hidden = {c for c in CONDITIONS if c != revealed and c not in asked}
-    mistakes = _ordered(set(violated) | not_asked_hidden)
+    mistakes = mistake_conditions(revealed, asked, violated)
 
     return GradeResult(
         asked_conditions=asked,
