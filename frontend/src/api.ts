@@ -11,6 +11,13 @@ export type Decision = {
   decided_by: string
   target_weakness: string
   reason: string
+  fallback_reason: string | null  // why the rule coach decided in place of the AI coach
+}
+
+// /api/config. `ai` is present only when the server runs the AI coach (COACH_METHOD=ai).
+export type Config = {
+  coach_method: string
+  ai?: { ready: boolean; note: string }
 }
 
 export type Card = {
@@ -95,7 +102,7 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
 const enc = encodeURIComponent
 
 export const api = {
-  config: () => call<{ coach_method: string }>('GET', '/api/config'),
+  config: () => call<Config>('GET', '/api/config'),
   newRound: (player_id: string, history: PlayRecord[]) =>
     call<Round>('POST', '/api/round/new', { player_id, history }),
   getRound: (id: string) => call<Round>('GET', `/api/round/${enc(id)}`),

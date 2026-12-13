@@ -3,8 +3,10 @@
 Round 1 uses the start setting (11.4). From round 2 the method decides from the
 coach view of the rounds so far (backend.game.coach.coach_view): play data only.
 
-Methods are chosen by name from METHODS. The AI coach is plugged in later with
-register_method(); its invalid decisions fall back to the rule coach (11.3).
+Methods are chosen by name from METHODS. "ai_coach" is the AI coach (SPEC 11.5),
+built from LLM_* settings (environment or .env) the first time it is used; its
+invalid decisions and failed calls fall back to the rule coach (11.3). Its AI
+requests and responses go to experiments/runs/<run id>_ai_transcript.jsonl.
 
     .venv/bin/python -m experiments.runner --methods rule_coach random \
         --run-id baseline_rule_random --summary experiments/results/baseline_rule_random.md
@@ -15,8 +17,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean
 
-from backend.game import coach_random, coach_rule
+from backend.game import coach_ai, coach_random, coach_rule
 from backend.game.coach import (
+    DECIDER_AI,
     DECIDER_FALLBACK,
     DECIDER_RANDOM,
     DECIDER_RULE,
@@ -39,15 +42,51 @@ USERS = ("A", "B", "C")
 
 @dataclass(frozen=True)
 class Method:
-    decide: object          # decide(history, seed, next_round) -> decision dict
+    decide: object          # decide(history, seed, next_round) -> decision dict (or coach_ai.AIAnswer)
     decider: str            # SPEC 14.1 decider name for its own valid decisions
     fallback_to_rule: bool  # True for the AI coach (11.3); others must never be invalid
+    on_run_start: object = None  # on_run_start(run_id, runs_dir), called once per experiment run
+
+
+class LazyAICoach:
+    """The AI coach for experiments, made from LLM_* settings on first use."""
+
+    def __init__(self, factory=coach_ai.AICoach.from_env):
+        self._factory = factory
+        self._coach = None
+
+    @property
+    def coach(self):
+        if self._coach is None:
+            self._coach = self._factory()
+        return self._coach
+
+    def decide(self, history, seed, next_round):
+        return self.coach.decide(history, seed, next_round)
+
+    def start_run(self, run_id, runs_dir):
+        self.coach.set_transcript(Path(runs_dir) / f"{run_id}_ai_transcript.jsonl")
+
+
+def ai_method(coach):
+    """Method for an AI coach object (AICoach or LazyAICoach): falls back to the rule coach."""
+    start = getattr(coach, "start_run", None) or (
+        lambda run_id, runs_dir: coach.set_transcript(Path(runs_dir) / f"{run_id}_ai_transcript.jsonl"))
+    return Method(coach.decide, DECIDER_AI, fallback_to_rule=True, on_run_start=start)
 
 
 METHODS = {
     "rule_coach": Method(coach_rule.decide, DECIDER_RULE, fallback_to_rule=False),
     "random": Method(coach_random.decide, DECIDER_RANDOM, fallback_to_rule=False),
+    "ai_coach": ai_method(LazyAICoach()),
 }
+
+
+def start_runs(methods, run_id, runs_dir):
+    for m in methods:
+        hook = METHODS[m].on_run_start
+        if hook is not None:
+            hook(run_id, runs_dir)
 
 
 def register_method(name, method):
@@ -97,8 +136,13 @@ def run_custom_session(method_name, seed, run_id, *, rounds, start_difficulty,
     for round_no in range(2, rounds + 1):
         history = coach_view(records)
         raw = method.decide(history, seed, round_no)
+        trace = None
+        if isinstance(raw, coach_ai.AIAnswer):
+            raw, trace = raw.decision, raw.trace
         previous = records[-1]["settings"]["difficulty"]
         ok, why = validate_decision(raw, previous)
+        if trace is not None and trace["error"]:
+            ok, why = False, [trace["error"]]
         ai_original = invalid = None
         if ok:
             decision, decider = raw, method.decider
@@ -107,13 +151,16 @@ def run_custom_session(method_name, seed, run_id, *, rounds, start_difficulty,
             ai_original, invalid = _jsonable(raw), why
         else:
             raise RuntimeError(f"{method_name} made an invalid decision in round {round_no}: {why}")
+        if trace is not None:
+            trace = coach_ai.finish_trace(trace, ok, why)
 
         user = user_for_round(round_no, records)
         result = play_round(user, seed, round_no, decision["customer_type"], decision["difficulty"])
         records.append(build_record(run_id=run_id, method=method_name, round_result=result,
                                     player_id=player, decision=decision,
                                     decider=decider, hint=decision["hint"],
-                                    ai_original=ai_original, invalid_reasons=invalid))
+                                    ai_original=ai_original, invalid_reasons=invalid,
+                                    ai_trace=trace))
     return records
 
 
@@ -122,6 +169,7 @@ def run_experiment(methods, run_id, users=USERS, seeds=SEEDS, runs_dir=RUNS_DIR)
     for m in methods:
         if m not in METHODS:
             raise ValueError(f"unknown method {m!r}; known: {sorted(METHODS)}")
+    start_runs(methods, run_id, runs_dir)
     records = []
     for m in methods:
         for user in users:

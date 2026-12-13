@@ -17,8 +17,10 @@ besides the first words, answers and shelf. The round's customer type, target
 weakness, reason and decider, the four hidden conditions and the correct shades are
 disclosed only in the recommendation result.
 
-Coach method: environment variable COACH_METHOD, default "rule". "ai" is a slot
-for the AI coach; it is not implemented yet and the app refuses to start with it.
+Coach method: environment variable COACH_METHOD, default "rule". With "ai" the AI
+coach (SPEC 11.5) decides from LLM_* settings (environment or .env). Without them
+the server still starts and the rule coach decides every round as a fallback;
+/api/config and the coach memo say so. The key is never sent to the browser.
 
 The built screen (frontend/dist) is served at /, so one server opens the whole game.
 
@@ -39,7 +41,7 @@ from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from .game import coach_rule
+from .game import coach_ai, coach_rule
 from .game.coach import (
     CUSTOMER_TYPE_OPTIONS,
     DECIDER_AI,
@@ -93,22 +95,12 @@ def hint_sentence(customer_type):
 @dataclass(frozen=True)
 class CoachMethod:
     record_name: str        # SPEC 14.1 method name
-    decide: object          # decide(history, seed, next_round) -> decision dict
+    decide: object          # decide(history, seed, next_round) -> decision dict (or coach_ai.AIAnswer)
     decider: str            # SPEC 14.1 decider for its own valid decisions
     fallback_to_rule: bool  # True for the AI coach (SPEC 11.3)
 
 
-def _ai_decide_not_ready(history, seed, next_round):
-    raise NotImplementedError("AI coach is not implemented yet")
-
-
-COACH_METHODS = {
-    "rule": CoachMethod("rule_coach", coach_rule.decide, DECIDER_RULE, fallback_to_rule=False),
-    # Slot for the AI coach: replace decide with the real function; invalid answers
-    # fall back to the rule coach and are recorded (SPEC 11.3, 14.1).
-    "ai": CoachMethod("ai_coach", _ai_decide_not_ready, DECIDER_AI, fallback_to_rule=True),
-}
-READY_METHODS = {"rule"}
+COACH_METHOD_NAMES = ("rule", "ai")
 
 
 def _jsonable(value):
@@ -181,7 +173,7 @@ class OpenRound:
     round_no: int
     seed: int
     settings: dict      # customer_type, difficulty, hint, level_up
-    decision: dict      # decider, target_weakness, reason, ai_original, invalid_reasons
+    decision: dict      # decider, target_weakness, reason, ai_original, invalid_reasons, ai_trace
     customer: object    # GeneratedCustomer
     shelf: object       # Shelf
     answer_rng: object
@@ -222,30 +214,42 @@ def public_round(r):
 
 
 def coach_memo(r):
-    """Why this round was set this way (results only, SPEC 14.3)."""
+    """Why this round was set this way (results only, SPEC 14.3).
+
+    fallback_reason: why the rule coach decided in place of the AI coach, else None.
+    """
+    trace = r.decision.get("ai_trace") or {}
     return {"round": r.round_no, "settings": dict(r.settings),
             "decision": {"decided_by": r.decision["decider"],
                          "target_weakness": r.decision["target_weakness"],
-                         "reason": r.decision["reason"]}}
+                         "reason": r.decision["reason"],
+                         "fallback_reason": (trace.get("fallback_reason")
+                                             if r.decision["decider"] == DECIDER_FALLBACK
+                                             else None)}}
 
 
 # --- the app -------------------------------------------------------------------------
 
 def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=None,
-               new_round_id=None):
+               new_round_id=None, ai_coach=None):
     """records_dir: if given (or env RECORDS_DIR), finished rounds are appended to
         records_dir/plays.jsonl for analysis. Never read to run the game.
     coach_method: "rule" or "ai"; default env COACH_METHOD, else "rule".
     new_seed: () -> int, for tests; default a fresh random seed per round.
     static_dir: the built screen; default env FRONTEND_DIST, else frontend/dist.
     new_round_id: () -> str, for tests; default a random URL-safe id.
+    ai_coach: a coach_ai.AICoach, for tests; default made from LLM_* settings
+        (environment, then .env) when the method is "ai".
     """
     method_name = coach_method or os.environ.get("COACH_METHOD", "rule")
-    if method_name not in COACH_METHODS:
-        raise ValueError(f"COACH_METHOD={method_name!r}; known: {sorted(COACH_METHODS)}")
-    if method_name not in READY_METHODS:
-        raise NotImplementedError(f"COACH_METHOD={method_name!r} is not implemented yet; use 'rule'")
-    method = COACH_METHODS[method_name]
+    if method_name not in COACH_METHOD_NAMES:
+        raise ValueError(f"COACH_METHOD={method_name!r}; known: {sorted(COACH_METHOD_NAMES)}")
+    ai = None
+    if method_name == "rule":
+        method = CoachMethod("rule_coach", coach_rule.decide, DECIDER_RULE, fallback_to_rule=False)
+    else:
+        ai = ai_coach or coach_ai.AICoach.from_env()
+        method = CoachMethod("ai_coach", ai.decide, DECIDER_AI, fallback_to_rule=True)
     records = records_dir or os.environ.get("RECORDS_DIR")
     plays_file = Path(records) / "plays.jsonl" if records else None
     make_seed = new_seed or (lambda: secrets.randbelow(SEED_LIMIT))
@@ -256,6 +260,7 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
 
     app = FastAPI(title="Beauty Counter Game")
     app.state.coach_method = method_name
+    app.state.ai_coach = ai
     app.state.plays_file = plays_file
     app.state.open_rounds = open_rounds
 
@@ -267,20 +272,32 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
             decision = {"customer_type": customer.type, "difficulty": START_DIFFICULTY,
                         "hint": False, "level_up": False, "target_weakness": NONE,
                         "reason": START_REASON}
-            return decision, DECIDER_START, None, None
+            return decision, DECIDER_START, None, None, None
         view = coach_view(history)
         previous = history[-1]["settings"]["difficulty"]
+        trace = None
         try:
             raw = method.decide(view, seed, round_no)
+            if isinstance(raw, coach_ai.AIAnswer):
+                raw, trace = raw.decision, raw.trace
             ok, why = validate_decision(raw, previous)
+            if trace is not None and trace["error"]:
+                ok, why = False, [trace["error"]]
         except Exception as exc:  # a failed AI call is also an answer outside the options
             if not method.fallback_to_rule:
                 raise
-            raw, ok, why = None, False, [f"{type(exc).__name__}: {exc}"]
+            # The AI coach catches its own errors; this is a last guard. No message text,
+            # so nothing from the request (never the key) can reach a record.
+            raw, ok, why = None, False, [f"AI 코치 오류: {type(exc).__name__}"]
+            trace = coach_ai.new_trace()
+            trace["error"] = why[0]
+        if trace is not None:
+            trace = coach_ai.finish_trace(trace, ok, why)
         if ok:
-            return raw, method.decider, None, None
+            return raw, method.decider, None, None, trace
         if method.fallback_to_rule:
-            return coach_rule.decide(view, seed, round_no), DECIDER_FALLBACK, _jsonable(raw), why
+            return (coach_rule.decide(view, seed, round_no), DECIDER_FALLBACK, _jsonable(raw),
+                    why, trace)
         raise RuntimeError(f"{method_name} coach made an invalid decision: {why}")
 
     def get_open(round_id):
@@ -291,7 +308,9 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
 
     @app.get("/api/config")
     def config():
-        return {"coach_method": method_name}
+        if ai is None:
+            return {"coach_method": method_name}
+        return {"coach_method": method_name, "ai": ai.status()}
 
     @app.post("/api/round/new")
     def new_round(body: NewRoundBody):
@@ -301,7 +320,7 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
             raise HTTPException(422, "history rounds must be 1, 2, 3, ... in order")
         round_no = len(history) + 1
         seed = make_seed()
-        decision, decider, ai_original, invalid = decide(history, seed, round_no)
+        decision, decider, ai_original, invalid, ai_trace = decide(history, seed, round_no)
         settings = {k: decision[k] for k in ("customer_type", "difficulty", "hint", "level_up")}
         type_arg = None if decider == DECIDER_START else settings["customer_type"]
         customer = generate_customer(seed, round_no, type_arg, settings["difficulty"])
@@ -311,7 +330,7 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
             settings=settings,
             decision={"decider": decider, "target_weakness": decision["target_weakness"],
                       "reason": decision["reason"], "ai_original": ai_original,
-                      "invalid_reasons": invalid},
+                      "invalid_reasons": invalid, "ai_trace": ai_trace},
             customer=customer, shelf=shelf, answer_rng=make_answer_rng(seed, round_no),
             questions=[], answers=[])
         with lock:
@@ -365,7 +384,8 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
                       "target_weakness": r.decision["target_weakness"],
                       "reason": r.decision["reason"]},
             decider=r.decision["decider"], hint=r.settings["hint"],
-            ai_original=r.decision["ai_original"], invalid_reasons=r.decision["invalid_reasons"])
+            ai_original=r.decision["ai_original"], invalid_reasons=r.decision["invalid_reasons"],
+            ai_trace=r.decision["ai_trace"])
         if plays_file is not None:
             with lock:
                 append_play(record, plays_file)

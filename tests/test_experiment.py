@@ -106,7 +106,7 @@ def test_records_have_spec_fields(tmp_path):
     first = recs[0]
     assert first["decision"] == {"decider": "start", "target_weakness": "none", "reason": "시작 설정",
                                  "type_matches_target": None, "ai_original": None,
-                                 "invalid_reasons": None}
+                                 "invalid_reasons": None, "ai_trace": None}
     assert first["settings"]["difficulty"] == "보통"
     assert first["settings"]["hint"] is False and first["settings"]["level_up"] is False
     for r in recs:

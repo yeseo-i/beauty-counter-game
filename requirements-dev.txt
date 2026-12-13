@@ -1,5 +1,4 @@
 # Development and tests: pip install -r requirements-dev.txt
 -r requirements.txt
 pytest==9.2.0
-# FastAPI TestClient needs httpx (tests/test_api.py, tests/test_static.py).
-httpx==0.29.0
+# httpx (FastAPI TestClient, fake AI transport) now comes from requirements.txt.

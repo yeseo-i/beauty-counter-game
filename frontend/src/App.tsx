@@ -1,13 +1,13 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from './api'
-import type { Card, CoachMemo, PlayRecord, Result, Round } from './api'
+import type { Card, CoachMemo, Config, PlayRecord, Result, Round } from './api'
 import { currentRoundId, loadRecords, playerId, saveRecords, setCurrentRoundId } from './storage'
 
 const DECIDER_NAMES: Record<string, string> = {
   start: '시작 설정',
   rule: '단순 코치',
   ai: 'AI 코치',
-  fallback: '단순 코치 (AI 답이 보기 밖이라 대신 정함)',
+  fallback: '단순 코치(대체)',
   random: '무작위',
 }
 const LOST_MESSAGE = '판이 끊겼어요. 새 판을 시작해 주세요'
@@ -35,6 +35,9 @@ function SettingsLine({ memo }: { memo: CoachMemo }) {
       <li>힌트: {yesNo(s.hint)}</li>
       <li>연습할 약점: {memo.decision.target_weakness}</li>
       <li>정한 쪽: {DECIDER_NAMES[memo.decision.decided_by] ?? memo.decision.decided_by}</li>
+      {memo.decision.fallback_reason && (
+        <li>대체한 이유: {memo.decision.fallback_reason}</li>
+      )}
       <li>이유: {memo.decision.reason}</li>
     </ul>
   )
@@ -62,7 +65,7 @@ function ShadeCard({ card, className, onClick, disabled }: {
 }
 
 export default function App() {
-  const [coachMethod, setCoachMethod] = useState<string | null>(null)
+  const [config, setConfig] = useState<Config | null>(null)
   const [records, setRecords] = useState<PlayRecord[]>([])
   const [round, setRound] = useState<Round | null>(null)
   const [result, setResult] = useState<Result | null>(null)
@@ -105,7 +108,7 @@ export default function App() {
     setRecords(loaded ?? [])
     ;(async () => {
       try {
-        setCoachMethod((await api.config()).coach_method)
+        setConfig(await api.config())
         const id = currentRoundId()
         if (id) {
           try {
@@ -167,7 +170,11 @@ export default function App() {
   return (
     <main>
       <h1>Beauty Counter Game</h1>
-      <p className="muted">코치 방식: {coachMethod ?? '…'}</p>
+      <p className="muted">
+        코치 방식: {config === null ? '…' : config.coach_method === 'ai' ? 'AI 코치' : '단순 코치'}
+        {config?.ai?.ready && ` — ${config.ai.note}`}
+      </p>
+      {config?.ai && !config.ai.ready && <p className="error">{config.ai.note}</p>}
       {error && <p className="error">오류: {error}</p>}
 
       {round === null && (

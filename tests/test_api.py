@@ -20,7 +20,7 @@ from fastapi.testclient import TestClient
 
 import backend.app as app_mod
 from backend.app import QUESTIONS, ROUND_NOT_FOUND, create_app
-from backend.game import coach_rule
+from backend.game import coach_ai, coach_rule
 from backend.game.coach import coach_view
 from backend.game.grading import CONDITION_QUESTIONS, grade
 from backend.game.inventory import CONDITIONS, load_shades, shade_conditions
@@ -199,7 +199,8 @@ def test_full_round_flow(client, player):
         "round": 1,
         "settings": {"customer_type": h.customer.type, "difficulty": "보통",
                      "hint": False, "level_up": False},
-        "decision": {"decided_by": "start", "target_weakness": "none", "reason": "시작 설정"},
+        "decision": {"decided_by": "start", "target_weakness": "none", "reason": "시작 설정",
+                     "fallback_reason": None},
     }
     assert set(res["record"]) == SPEC_14_FIELDS
     assert res["record"]["player_id"] == "p1"
@@ -537,7 +538,8 @@ def test_record_has_every_spec_14_field(player):
         assert isinstance(rec["seed"], int)
         assert set(rec["settings"]) == set(SETTINGS_KEYS)
         assert set(rec["decision"]) == {"decider", "target_weakness", "reason",
-                                        "type_matches_target", "ai_original", "invalid_reasons"}
+                                        "type_matches_target", "ai_original", "invalid_reasons",
+                                        "ai_trace"}
         assert set(rec["customer"]) == {"conditions", "first_words_condition", "first_words"}
         assert set(rec["customer"]["conditions"]) == set(CONDITIONS)
         assert len(rec["shelf"]) == 9
@@ -557,9 +559,12 @@ def test_default_seed_is_fresh_each_round():
 
 # --- coach method setting --------------------------------------------------------------
 
-def test_coach_method_ai_is_not_ready_yet():
-    with pytest.raises(NotImplementedError):
-        create_app(coach_method="ai")
+def test_coach_method_ai_starts(monkeypatch):
+    # The AI coach itself is tested in tests/test_coach_ai.py (fake AI only).
+    monkeypatch.setattr(coach_ai, "ENV_FILE", None)   # never read the real .env
+    for name in coach_ai.ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
+    assert create_app(coach_method="ai").state.coach_method == "ai"
 
 
 def test_unknown_coach_method_is_refused():
@@ -568,8 +573,10 @@ def test_unknown_coach_method_is_refused():
 
 
 def test_coach_method_from_environment(monkeypatch):
+    monkeypatch.setattr(coach_ai, "ENV_FILE", None)
+    for name in coach_ai.ENV_NAMES:
+        monkeypatch.delenv(name, raising=False)
     monkeypatch.setenv("COACH_METHOD", "ai")
-    with pytest.raises(NotImplementedError):
-        create_app()
+    assert create_app().state.coach_method == "ai"
     monkeypatch.setenv("COACH_METHOD", "rule")
     assert create_app().state.coach_method == "rule"

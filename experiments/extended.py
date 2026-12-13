@@ -14,7 +14,7 @@ from statistics import mean
 from backend.game.coach import PRACTICE_TYPE
 from backend.game.records import RUNS_DIR, write_jsonl
 from backend.game.shelf import EASY, HARD, MEDIUM
-from experiments.runner import METHODS, run_custom_session
+from experiments.runner import METHODS, run_custom_session, start_runs
 
 ROUNDS = 20               # SPEC 17.2
 SEEDS = tuple(range(1, 11))
@@ -139,6 +139,7 @@ def run_extended(methods, run_id, seeds=SEEDS, scenarios=tuple(SCENARIOS), runs_
     for m in methods:
         if m not in METHODS:
             raise ValueError(f"unknown method {m!r}; known: {sorted(METHODS)}")
+    start_runs(methods, run_id, runs_dir)
     records = []
     for m in methods:
         for sc in scenarios:

@@ -16,7 +16,7 @@ METHODS = ("ai_coach", "rule_coach", "random")  # SPEC 14.1
 
 
 def build_record(*, run_id, method, round_result, player_id, decision, decider,
-                 hint, ai_original=None, invalid_reasons=None):
+                 hint, ai_original=None, invalid_reasons=None, ai_trace=None):
     """SPEC 14.1 record for one round.
 
     `decision` is the decision that set this round (made after the previous round).
@@ -46,6 +46,7 @@ def build_record(*, run_id, method, round_result, player_id, decision, decider,
                                                              decision["target_weakness"])),
             "ai_original": ai_original,          # only for decider "fallback"
             "invalid_reasons": invalid_reasons,  # only for decider "fallback"
+            "ai_trace": ai_trace,                # only for the AI coach (SPEC 11.5)
         },
         "customer": {
             "conditions": dict(r.customer.conditions),
