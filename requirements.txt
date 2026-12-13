@@ -1,0 +1,5 @@
+# Backend (Python 3.14). Installed into .venv.
+fastapi==0.168.0
+uvicorn==0.56.0
+# Test only: FastAPI TestClient needs httpx (tests/test_api.py).
+httpx==0.29.0

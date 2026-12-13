@@ -1,0 +1,68 @@
+body {
+  margin: 0;
+  font-family: system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  color: #222;
+  background: #fff;
+}
+
+main {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 16px;
+}
+
+section {
+  border-top: 1px solid #ccc;
+  padding: 12px 0;
+}
+
+h1 { font-size: 22px; margin: 8px 0; }
+h2 { font-size: 17px; margin: 4px 0 8px; }
+
+button { font: inherit; padding: 4px 10px; cursor: pointer; }
+button:disabled { cursor: default; }
+
+.bubble {
+  display: inline-block;
+  border: 1px solid #888;
+  border-radius: 12px;
+  padding: 8px 12px;
+  background: #f6f6f6;
+}
+
+.hint { color: #7a4b00; }
+.error { color: #b00020; }
+.muted { color: #666; }
+
+.questions { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.shelf {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.card {
+  border: 1px solid #bbb;
+  padding: 8px;
+  text-align: left;
+  background: #fff;
+}
+.card.selected { border: 3px solid #222; padding: 6px; }
+.card.correct { outline: 3px solid #1a7f37; }
+.card.picked-wrong { outline: 3px solid #b00020; }
+
+.chip {
+  width: 100%;
+  height: 40px;
+  border: 1px solid #999;
+  margin-bottom: 6px;
+}
+
+.labels { display: flex; flex-wrap: wrap; gap: 4px; margin: 4px 0; }
+.label { border: 1px solid #999; padding: 0 4px; font-size: 13px; }
+
+table { border-collapse: collapse; width: 100%; }
+th, td { border: 1px solid #ccc; padding: 4px 6px; text-align: left; font-size: 14px; vertical-align: top; }

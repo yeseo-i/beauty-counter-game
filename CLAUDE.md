@@ -14,7 +14,7 @@ Business Agent Design 수업 Project 2이다.
 |---|---|
 | `backend/` | Python FastAPI. 게임 규칙, 채점, 코치, 가상 사용자는 모두 여기에 둔다. |
 | `frontend/` | React + Vite. 화면 표시만 하고 게임 규칙을 두지 않는다. |
-| `scripts/` | 데이터 정제 스크립트. |
+| `scripts/` | 데이터 정제 스크립트와 실행 스크립트. |
 | `data/raw/` | 원본 데이터. 내용은 gitignore 대상이고 `.gitkeep`만 올린다. |
 | `experiments/` | 비교 실험 코드와 결과 요약. |
 | `docs/` | 게임 규칙 명세 `SPEC.md` 등 문서. |
@@ -37,3 +37,4 @@ Business Agent Design 수업 Project 2이다.
 - 게임 규칙(손님 생성, 채점, 코치 판단)은 backend에만 둔다. frontend에 같은 규칙을 다시 구현하지 않는다.
 - 프론트엔드에서 LLM이나 OpenRouter를 직접 부르지 않는다. 반드시 backend를 거친다.
 - README.md는 1,500단어 이하. 에이전트 출력을 그대로 붙여 넣지 않는다. 초안은 써도 되지만 최종본은 내가 직접 다시 쓴다.
+- 시험할 때 사용자가 켜 둔 서버나 실제 records/에 쓰기 요청을 보내지 않는다. 항상 빈 포트와 임시 기록 폴더를 쓴다.
