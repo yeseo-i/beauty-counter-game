@@ -1,41 +1,53 @@
-"""Web API (backend/app.py): one full round, question limits, nothing hidden before
-the recommendation (SPEC 14.3), state kept across server restarts, score equals the
-grader, and the record line has every SPEC 14.1 field.
+"""Web API (backend/app.py), SPEC v1.6 storage:
 
-Every test uses a temporary records folder; the real records/ is never touched.
+- finished rounds live in the browser and come back with each new-round request,
+- the open round lives in server memory under a random id,
+- records/ is never read; RECORDS_DIR only gets an appended copy.
+
+Covers: one full round, question limits, nothing hidden before the recommendation
+(SPEC 14.3), the rule coach deciding from browser history exactly as in the
+experiments, two or more players at once, unknown round ids after a restart,
+score equals the grader, and the record line has every SPEC 14.1 field.
+
+No test touches the real records/ folder or a running server.
 """
 import itertools
 import json
+import threading
 
 import pytest
 from fastapi.testclient import TestClient
 
-from backend.app import PLAYER_ID, QUESTIONS, create_app
+import backend.app as app_mod
+from backend.app import QUESTIONS, ROUND_NOT_FOUND, create_app
 from backend.game import coach_rule
 from backend.game.coach import coach_view
-from backend.game.customer import generate_customer
-from backend.game.grading import CONDITION_QUESTIONS, Customer, grade
+from backend.game.grading import CONDITION_QUESTIONS, grade
 from backend.game.inventory import CONDITIONS, load_shades, shade_conditions
-from backend.game.shelf import build_shelf
+from experiments import runner
 
 QUESTION_FOR = {cond: q for q, cond in CONDITION_QUESTIONS.items()}
 
-# Keys that would carry hidden information (conditions, first-words condition,
-# correct / wrong categories, grading output).
+# Keys that would carry hidden information before the recommendation.
 FORBIDDEN_KEYS = {"conditions", "first_words_condition", "correct_shade_ids", "correct_ids",
                   "categories", "category", "is_correct", "violated_conditions",
-                  "mistake_conditions", "score", "customer", "seed", "fill_order",
+                  "mistake_conditions", "score", "customer", "seed", "fill_order", "record",
                   # SPEC 14.3: the decision is disclosed only in the result.
                   "customer_type", "target_weakness", "reason", "decided_by", "decider",
                   "decision", "settings", "level_up", "next", "coach_memo"}
-# SPEC 14.3: the only setting the browser gets while a round is open.
-OPEN_ROUND_KEYS = {"round", "first_words", "hint", "questions", "max_questions", "asked",
-                   "shelf", "difficulty", "hint_on"}
+# SPEC 14.3: everything the browser gets while a round is open.
+OPEN_ROUND_KEYS = {"round_id", "round", "first_words", "hint", "questions", "max_questions",
+                   "asked", "shelf", "difficulty", "hint_on"}
+SETTINGS_KEYS = ("customer_type", "difficulty", "hint", "level_up")
+SPEC_14_FIELDS = {"run_id", "method", "round", "player_id", "seed", "settings", "decision",
+                  "customer", "shelf", "questions", "asked_conditions", "recommended_shade_id",
+                  "is_correct", "violated_conditions", "score"}
 
 
-@pytest.fixture
-def records_dir(tmp_path):
-    return tmp_path / "records"
+@pytest.fixture(autouse=True)
+def no_records_env(monkeypatch):
+    monkeypatch.delenv("RECORDS_DIR", raising=False)
+    monkeypatch.delenv("COACH_METHOD", raising=False)
 
 
 def seeds(start=1000):
@@ -43,28 +55,69 @@ def seeds(start=1000):
     return lambda: next(counter)
 
 
+def make_app(**kw):
+    kw.setdefault("coach_method", "rule")
+    kw.setdefault("new_seed", seeds())
+    return create_app(**kw)
+
+
+class Player:
+    """A browser: keeps its finished rounds (like localStorage) and sends them back."""
+
+    def __init__(self, client, player_id="p1"):
+        self.client = client
+        self.player_id = player_id
+        self.history = []
+
+    def new(self):
+        r = self.client.post("/api/round/new",
+                             json={"player_id": self.player_id, "history": self.history})
+        assert r.status_code == 200, r.text
+        return r.json()
+
+    def hidden(self, rnd):
+        """Server-side round (test only): customer, shelf, settings, decision."""
+        return self.client.app.state.open_rounds[rnd["round_id"]]
+
+    def ask(self, rnd, question):
+        return self.client.post(f"/api/round/{rnd['round_id']}/ask", json={"question": question})
+
+    def recommend(self, rnd, shade_id):
+        r = self.client.post(f"/api/round/{rnd['round_id']}/recommend", json={"shade_id": shade_id})
+        if r.status_code == 200:
+            # JSON round trip, as localStorage would do.
+            self.history.append(json.loads(json.dumps(r.json()["record"], ensure_ascii=False)))
+        return r
+
+    def play(self, questions=None, pick="correct"):
+        rnd = self.new()
+        h = self.hidden(rnd)
+        if questions is None:
+            questions = [QUESTION_FOR[c] for c in CONDITIONS if c != h.customer.first_words_condition]
+        answers = []
+        for q in questions:
+            r = self.ask(rnd, q)
+            assert r.status_code == 200, r.text
+            answers.append(r.json()["answer"])
+        if pick == "correct":
+            shade = h.shelf.correct_ids[0]
+        elif pick == "wrong":
+            shade = next(s for s in h.shelf.shade_ids if s not in h.shelf.correct_ids)
+        else:
+            shade = h.shelf.shade_ids[pick]
+        res = self.recommend(rnd, shade)
+        assert res.status_code == 200, res.text
+        return rnd, h, questions, answers, shade, res.json()
+
+
 @pytest.fixture
-def client(records_dir):
-    return TestClient(create_app(records_dir=records_dir, coach_method="rule", new_seed=seeds()))
+def client():
+    return TestClient(make_app())
 
 
-def hidden_customer(rnd, round_no):
-    """Rebuild the hidden customer the same way the server does (test side only)."""
-    with open(rnd["_records_dir"] / "state.json", encoding="utf-8") as f:
-        cur = json.load(f)["current"]
-    type_arg = None if cur["decision"]["decider"] == "start" else cur["settings"]["customer_type"]
-    customer = generate_customer(cur["seed"], round_no, type_arg, cur["settings"]["difficulty"])
-    shelf = build_shelf(cur["seed"], round_no, customer.type, customer.conditions,
-                        cur["settings"]["difficulty"])
-    return cur, customer, shelf
-
-
-def new_round(client, records_dir):
-    r = client.post("/api/round/new")
-    assert r.status_code == 200, r.text
-    body = r.json()
-    body["_records_dir"] = records_dir
-    return body
+@pytest.fixture
+def player(client):
+    return Player(client)
 
 
 def all_keys(obj):
@@ -77,191 +130,26 @@ def all_keys(obj):
             yield from all_keys(v)
 
 
-def assert_nothing_hidden(payload, customer, shelf):
+def assert_nothing_hidden(payload, h):
     keys = set(all_keys(payload))
     assert not keys & FORBIDDEN_KEYS, keys & FORBIDDEN_KEYS
     text = json.dumps(payload, ensure_ascii=False)
-    assert json.dumps(customer.conditions, ensure_ascii=False) not in text
-    # Correct shades appear only as ordinary shelf cards, in the shuffled display order.
+    assert json.dumps(h.customer.conditions, ensure_ascii=False) not in text
     if isinstance(payload, dict) and "shelf" in payload:
-        assert [c["shade_id"] for c in payload["shelf"]] == list(shelf.shade_ids)
+        # Correct shades appear only as ordinary cards, in the shuffled display order.
+        assert [c["shade_id"] for c in payload["shelf"]] == list(h.shelf.shade_ids)
         for card in payload["shelf"]:
             assert set(card) == {"shade_id", "hex", "labels", "brand", "product_name", "shade_name"}
 
 
-def play_full(client, records_dir, questions=None, pick="correct"):
-    rnd = new_round(client, records_dir)
-    cur, customer, shelf = hidden_customer(rnd, rnd["round"])
-    if questions is None:
-        questions = [QUESTION_FOR[c] for c in CONDITIONS if c != customer.first_words_condition]
-    for q in questions:
-        r = client.post(f"/api/round/{rnd['round']}/ask", json={"question": q})
-        assert r.status_code == 200, r.text
-    shade = shelf.correct_ids[0] if pick == "correct" else next(
-        s for s in shelf.shade_ids if s not in shelf.correct_ids)
-    r = client.post(f"/api/round/{rnd['round']}/recommend", json={"shade_id": shade})
-    assert r.status_code == 200, r.text
-    return rnd, customer, shelf, questions, shade, r.json()
-
-
-# --- one full round --------------------------------------------------------------
-
-def test_full_round_flow(client, records_dir):
-    rnd = new_round(client, records_dir)
-    assert rnd["round"] == 1
-    assert rnd["first_words"]
-    assert rnd["questions"] == QUESTIONS and len(QUESTIONS) == 7
-    assert len(rnd["shelf"]) == 9
-    assert set(rnd) - {"_records_dir"} == OPEN_ROUND_KEYS
-    assert rnd["difficulty"] == "보통"
-    assert rnd["hint_on"] is False and rnd["hint"] is None
-
-    cur, customer, shelf = hidden_customer(rnd, 1)
-    asked = [QUESTION_FOR[c] for c in CONDITIONS if c != customer.first_words_condition]
-    for i, q in enumerate(asked):
-        r = client.post("/api/round/1/ask", json={"question": q})
-        assert r.status_code == 200
-        assert r.json()["answer"]
-        assert r.json()["questions_left"] == 2 - i
-
-    r = client.post("/api/round/1/recommend", json={"shade_id": shelf.correct_ids[0]})
-    assert r.status_code == 200
-    res = r.json()
-    assert res["is_correct"] is True
-    assert res["score"] == {"recommendation": 60, "questions": 40, "total": 100}
-    assert res["violated_conditions"] == []
-    assert res["correct_shade_ids"] == shelf.correct_ids
-    assert res["customer"]["conditions"] == customer.conditions
-    # Coach memo = why this round (1) was set this way: the start setting.
-    assert res["coach_memo"] == {
-        "round": 1,
-        "settings": {"customer_type": customer.type, "difficulty": "보통",
-                     "hint": False, "level_up": False},
-        "decision": {"decided_by": "start", "target_weakness": "none", "reason": "시작 설정"},
-    }
-
-    hist = client.get("/api/history").json()
-    assert hist["current"] is None
-    assert "next" not in hist
-    assert [h["round"] for h in hist["finished"]] == [1]
-
-    # Round 2 was decided at the recommendation and kept on the server; its memo comes
-    # with round 2's result and matches what was stored.
-    with open(records_dir / "state.json", encoding="utf-8") as f:
-        stored2 = json.load(f)["next"]
-    rnd2 = new_round(client, records_dir)
-    assert rnd2["round"] == 2
-    assert rnd2["difficulty"] == stored2["settings"]["difficulty"]
-    assert rnd2["hint_on"] == stored2["settings"]["hint"]
-    if rnd2["hint_on"]:
-        assert rnd2["hint"] == f"이 손님은 {stored2['settings']['customer_type']} 같아요"
-    _, _, shelf2 = hidden_customer(rnd2, 2)
-    res2 = client.post("/api/round/2/recommend", json={"shade_id": shelf2.shade_ids[0]}).json()
-    assert res2["coach_memo"]["settings"] == stored2["settings"]
-    assert res2["coach_memo"]["decision"] == {"decided_by": "rule",
-                                              "target_weakness": stored2["decision"]["target_weakness"],
-                                              "reason": stored2["decision"]["reason"]}
-
-
-def test_round_2_decision_is_the_rule_coach(client, records_dir):
-    play_full(client, records_dir, questions=[], pick="wrong")  # low score -> hint next round
-    rnd2 = new_round(client, records_dir)
-    records = [json.loads(l) for l in open(records_dir / "plays.jsonl", encoding="utf-8")]
-    with open(records_dir / "state.json", encoding="utf-8") as f:
-        seed2 = json.load(f)["current"]["seed"]
-    expected = coach_rule.decide(coach_view(records), seed2, 2)
-    assert rnd2["difficulty"] == expected["difficulty"]
-    assert rnd2["hint_on"] is True
-    assert rnd2["hint"] == f"이 손님은 {expected['customer_type']} 같아요"
-    _, _, shelf = hidden_customer(rnd2, 2)
-    res = client.post("/api/round/2/recommend", json={"shade_id": shelf.shade_ids[0]}).json()
-    assert res["coach_memo"]["settings"] == {k: expected[k] for k in
-                                             ("customer_type", "difficulty", "hint", "level_up")}
-    assert res["coach_memo"]["decision"] == {"decided_by": "rule",
-                                             "target_weakness": expected["target_weakness"],
-                                             "reason": expected["reason"]}
-
-
-def test_new_round_refused_while_one_is_open(client, records_dir):
-    new_round(client, records_dir)
-    assert client.post("/api/round/new").status_code == 409
-
-
-def test_wrong_round_id_is_refused(client, records_dir):
-    rnd = new_round(client, records_dir)
-    r = client.post(f"/api/round/{rnd['round'] + 1}/ask", json={"question": QUESTIONS[0]})
-    assert r.status_code == 404
-
-
-def test_recommend_shade_not_on_shelf_is_refused(client, records_dir):
-    rnd = new_round(client, records_dir)
-    off = next(s for s in load_shades() if s not in {c["shade_id"] for c in rnd["shelf"]})
-    r = client.post("/api/round/1/recommend", json={"shade_id": off})
-    assert r.status_code == 400
-    assert not (records_dir / "plays.jsonl").exists()
-    assert client.get("/api/history").json()["current"]["round"] == 1
-
-
-# --- question limits ---------------------------------------------------------------
-
-def test_question_not_in_list_is_refused(client, records_dir):
-    new_round(client, records_dir)
-    r = client.post("/api/round/1/ask", json={"question": "립스틱 좋아하세요?"})
-    assert r.status_code == 400
-    assert client.get("/api/history").json()["current"]["asked"] == []
-
-
-def test_same_question_twice_is_refused(client, records_dir):
-    new_round(client, records_dir)
-    assert client.post("/api/round/1/ask", json={"question": QUESTIONS[4]}).status_code == 200
-    r = client.post("/api/round/1/ask", json={"question": QUESTIONS[4]})
-    assert r.status_code == 400
-    assert len(client.get("/api/history").json()["current"]["asked"]) == 1
-
-
-def test_fourth_question_is_refused(client, records_dir):
-    new_round(client, records_dir)
-    for q in QUESTIONS[:3]:
-        assert client.post("/api/round/1/ask", json={"question": q}).status_code == 200
-    r = client.post("/api/round/1/ask", json={"question": QUESTIONS[3]})
-    assert r.status_code == 400
-    assert len(client.get("/api/history").json()["current"]["asked"]) == 3
-
-
-# --- nothing hidden before the recommendation --------------------------------------
-
-def test_no_hidden_information_before_recommend(client, records_dir):
-    # Several rounds, so that start, rule and hint rounds are all looked at.
-    for _ in range(4):
-        rnd = new_round(client, records_dir)
-        cur, customer, shelf = hidden_customer(rnd, rnd["round"])
-        payload = {k: v for k, v in rnd.items() if k != "_records_dir"}
-        assert_nothing_hidden(payload, customer, shelf)
-        for q in QUESTIONS[:3]:
-            r = client.post(f"/api/round/{rnd['round']}/ask", json={"question": q})
-            assert_nothing_hidden(r.json(), customer, shelf)
-        bad = client.post(f"/api/round/{rnd['round']}/ask", json={"question": QUESTIONS[3]})
-        assert_nothing_hidden(bad.json(), customer, shelf)
-        hist = client.get("/api/history").json()
-        assert_nothing_hidden(hist["current"], customer, shelf)
-        assert "next" not in hist
-        client.post(f"/api/round/{rnd['round']}/recommend", json={"shade_id": shelf.shade_ids[0]})
-
-
-def decision_values(entry):
-    """customer_type, target_weakness, reason of a stored state.json round entry."""
-    return (entry["settings"]["customer_type"], entry["decision"]["target_weakness"],
-            entry["decision"]["reason"])
-
-
-def assert_decision_not_disclosed(payload, entry, allow_hint=False):
-    """SPEC 14.3: none of the entry's customer_type / target_weakness / reason is in payload.
+def assert_decision_not_disclosed(payload, h, allow_hint=False):
+    """SPEC 14.3: no customer_type / target_weakness / reason of this round.
 
     With allow_hint, the hint sentence (hint rounds only) may name the customer type.
     """
-    customer_type, target, reason = decision_values(entry)
+    customer_type = h.settings["customer_type"]
     payload = dict(payload)
-    if allow_hint and entry["settings"]["hint"]:
+    if allow_hint and h.settings["hint"]:
         assert payload["hint"] == f"이 손님은 {customer_type} 같아요"
         payload.pop("hint")
     else:
@@ -271,188 +159,417 @@ def assert_decision_not_disclosed(payload, entry, allow_hint=False):
                        "decision", "settings", "next", "coach_memo"}, keys
     text = json.dumps(payload, ensure_ascii=False)
     assert customer_type not in text
-    assert reason not in text
-    assert json.dumps(target) not in text  # a quoted value such as "budget"
+    assert h.decision["reason"] not in text
+    assert json.dumps(h.decision["target_weakness"]) not in text  # quoted, e.g. "budget"
 
 
-def test_decisions_not_disclosed_before_recommend(client, records_dir):
-    """This round's and the next round's customer_type / target_weakness / reason."""
+# --- one full round --------------------------------------------------------------
+
+def test_full_round_flow(client, player):
+    assert client.get("/api/config").json() == {"coach_method": "rule"}
+    rnd = player.new()
+    assert set(rnd) == OPEN_ROUND_KEYS
+    assert rnd["round"] == 1
+    assert rnd["first_words"]
+    assert rnd["questions"] == QUESTIONS and len(QUESTIONS) == 7
+    assert len(rnd["shelf"]) == 9
+    assert rnd["difficulty"] == "보통"
+    assert rnd["hint_on"] is False and rnd["hint"] is None
+    assert client.get(f"/api/round/{rnd['round_id']}").json() == rnd
+
+    h = player.hidden(rnd)
+    asked = [QUESTION_FOR[c] for c in CONDITIONS if c != h.customer.first_words_condition]
+    for i, q in enumerate(asked):
+        r = player.ask(rnd, q)
+        assert r.status_code == 200
+        assert r.json()["answer"]
+        assert r.json()["questions_left"] == 2 - i
+    reloaded = client.get(f"/api/round/{rnd['round_id']}").json()  # e.g. after a page reload
+    assert [a["question"] for a in reloaded["asked"]] == asked
+
+    r = player.recommend(rnd, h.shelf.correct_ids[0])
+    assert r.status_code == 200
+    res = r.json()
+    assert res["is_correct"] is True
+    assert res["score"] == {"recommendation": 60, "questions": 40, "total": 100}
+    assert res["violated_conditions"] == []
+    assert res["correct_shade_ids"] == h.shelf.correct_ids
+    assert res["customer"]["conditions"] == h.customer.conditions
+    assert res["coach_memo"] == {
+        "round": 1,
+        "settings": {"customer_type": h.customer.type, "difficulty": "보통",
+                     "hint": False, "level_up": False},
+        "decision": {"decided_by": "start", "target_weakness": "none", "reason": "시작 설정"},
+    }
+    assert set(res["record"]) == SPEC_14_FIELDS
+    assert res["record"]["player_id"] == "p1"
+
+    # The finished round is gone from the server; the browser has it.
+    assert client.get(f"/api/round/{rnd['round_id']}").status_code == 404
+    assert player.recommend(rnd, h.shelf.correct_ids[0]).status_code == 404
+    assert len(player.history) == 1
+
+    rnd2 = player.new()
+    assert rnd2["round"] == 2
+    assert rnd2["round_id"] != rnd["round_id"]
+
+
+def test_new_round_while_one_is_open_starts_another(client, player):
+    """No per-player state on the server: a second new round simply gets its own id."""
+    a, b = player.new(), player.new()
+    assert a["round_id"] != b["round_id"]
+    assert a["round"] == b["round"] == 1
+    assert client.get(f"/api/round/{a['round_id']}").status_code == 200
+
+
+def test_recommend_shade_not_on_shelf_is_refused(client, player):
+    rnd = player.new()
+    off = next(s for s in load_shades() if s not in {c["shade_id"] for c in rnd["shelf"]})
+    assert player.recommend(rnd, off).status_code == 400
+    assert client.get(f"/api/round/{rnd['round_id']}").status_code == 200  # still open
+    assert player.history == []
+
+
+# --- question limits ---------------------------------------------------------------
+
+def test_question_not_in_list_is_refused(client, player):
+    rnd = player.new()
+    assert player.ask(rnd, "립스틱 좋아하세요?").status_code == 400
+    assert client.get(f"/api/round/{rnd['round_id']}").json()["asked"] == []
+
+
+def test_same_question_twice_is_refused(client, player):
+    rnd = player.new()
+    assert player.ask(rnd, QUESTIONS[4]).status_code == 200
+    assert player.ask(rnd, QUESTIONS[4]).status_code == 400
+    assert len(client.get(f"/api/round/{rnd['round_id']}").json()["asked"]) == 1
+
+
+def test_fourth_question_is_refused(client, player):
+    rnd = player.new()
+    for q in QUESTIONS[:3]:
+        assert player.ask(rnd, q).status_code == 200
+    assert player.ask(rnd, QUESTIONS[3]).status_code == 400
+    assert len(client.get(f"/api/round/{rnd['round_id']}").json()["asked"]) == 3
+
+
+# --- nothing hidden before the recommendation --------------------------------------
+
+def test_no_hidden_information_before_recommend(client, player):
+    for _ in range(4):
+        rnd = player.new()
+        h = player.hidden(rnd)
+        assert_nothing_hidden(rnd, h)
+        for q in QUESTIONS[:3]:
+            assert_nothing_hidden(player.ask(rnd, q).json(), h)
+        assert_nothing_hidden(player.ask(rnd, QUESTIONS[3]).json(), h)
+        assert_nothing_hidden(client.get(f"/api/round/{rnd['round_id']}").json(), h)
+        player.recommend(rnd, h.shelf.shade_ids[0])
+
+
+def test_decisions_not_disclosed_before_recommend(client, player):
+    """This round's customer_type / target_weakness / reason; the hint sentence is the
+    only exception. The next round's decision is made only at its new-round request
+    (SPEC 14.3, v1.6), so no earlier response can carry it."""
     hint_rounds = 0
     for i in range(8):
-        rnd = new_round(client, records_dir)
-        no = rnd["round"]
-        payload = {k: v for k, v in rnd.items() if k != "_records_dir"}
-        assert set(payload) == OPEN_ROUND_KEYS
-        with open(records_dir / "state.json", encoding="utf-8") as f:
-            this = json.load(f)["current"]
-        hint_rounds += this["settings"]["hint"]
-        assert payload["hint_on"] == this["settings"]["hint"]
-        assert payload["difficulty"] == this["settings"]["difficulty"]
-        assert_decision_not_disclosed(payload, this, allow_hint=True)
+        rnd = player.new()
+        h = player.hidden(rnd)
+        assert set(rnd) == OPEN_ROUND_KEYS
+        hint_rounds += h.settings["hint"]
+        assert rnd["hint_on"] == h.settings["hint"]
+        assert rnd["difficulty"] == h.settings["difficulty"]
+        assert_decision_not_disclosed(rnd, h, allow_hint=True)
 
-        cur, customer, shelf = hidden_customer(rnd, no)
-        # Alternate poor and good play so that hint rounds and rule decisions both occur.
-        good = i % 2 == 1
-        qs = [QUESTION_FOR[c] for c in CONDITIONS if c != customer.first_words_condition] if good else QUESTIONS[4:7]
+        good = i % 2 == 1  # alternate poor and good play: hint rounds and rule decisions
+        qs = ([QUESTION_FOR[c] for c in CONDITIONS if c != h.customer.first_words_condition]
+              if good else QUESTIONS[4:7])
         for q in qs:
-            r = client.post(f"/api/round/{no}/ask", json={"question": q})
+            r = player.ask(rnd, q)
             assert r.status_code == 200
-            assert_decision_not_disclosed(r.json(), this)
-        refused = client.post(f"/api/round/{no}/ask", json={"question": qs[0]})
+            assert_decision_not_disclosed(r.json(), h)
+        refused = player.ask(rnd, qs[0])
         assert refused.status_code == 400
-        assert_decision_not_disclosed(refused.json(), this)
+        assert_decision_not_disclosed(refused.json(), h)
+        assert_decision_not_disclosed(client.get(f"/api/round/{rnd['round_id']}").json(), h,
+                                      allow_hint=True)
 
-        hist = client.get("/api/history").json()
-        assert "next" not in hist
-        assert all(h["round"] < no for h in hist["finished"])
-        assert_decision_not_disclosed(hist["current"], this, allow_hint=True)
-
-        pick = shelf.correct_ids[0] if good else next(
-            s for s in shelf.shade_ids if s not in shelf.correct_ids)
-        res = client.post(f"/api/round/{no}/recommend", json={"shade_id": pick}).json()
-        # The result discloses this round's decision ...
-        assert res["coach_memo"]["settings"]["customer_type"] == this["settings"]["customer_type"]
-        assert res["coach_memo"]["decision"]["reason"] == this["decision"]["reason"]
-        # ... but not the next round's, which is now stored on the server.
-        with open(records_dir / "state.json", encoding="utf-8") as f:
-            nxt = json.load(f)["next"]
-        assert nxt["round"] == no + 1
-        # Everything in the result besides the memo of this round must not carry it.
-        assert set(all_keys(res)) & {"next", "upcoming"} == set()
-        # (coach_memo and customer are this round's and may name the same type by chance.)
-        assert_decision_not_disclosed(
-            {k: v for k, v in res.items() if k not in ("coach_memo", "customer")}, nxt)
-
-        # Between rounds, history has finished rounds only; nothing about round no+1.
-        hist = client.get("/api/history").json()
-        assert hist["current"] is None and "next" not in hist
-        assert [h["round"] for h in hist["finished"]] == list(range(1, no + 1))
-        rest = {k: v for k, v in hist.items() if k != "finished"}
-        assert_decision_not_disclosed(rest, nxt)
+        pick = h.shelf.correct_ids[0] if good else next(
+            s for s in h.shelf.shade_ids if s not in h.shelf.correct_ids)
+        res = player.recommend(rnd, pick).json()
+        assert res["coach_memo"]["settings"] == h.settings
+        assert res["coach_memo"]["decision"]["reason"] == h.decision["reason"]
+        assert not set(all_keys(res)) & {"next", "upcoming"}
+        assert not client.app.state.open_rounds  # nothing about the next round exists yet
     assert hint_rounds >= 1, "no hint round happened; the hint exception was not tested"
 
 
-# --- restart ---------------------------------------------------------------------------
+# --- the rule coach decides from browser history as in the experiments --------------
 
-def test_records_and_open_round_survive_restart(records_dir):
-    c1 = TestClient(create_app(records_dir=records_dir, coach_method="rule", new_seed=seeds()))
-    play_full(c1, records_dir)
-    rnd = new_round(c1, records_dir)
-    first_q = QUESTIONS[4]
-    a1 = c1.post(f"/api/round/{rnd['round']}/ask", json={"question": first_q}).json()["answer"]
-    before = c1.get("/api/history").json()
-
-    # A new server process: new app object, same folder, different seed source.
-    c2 = TestClient(create_app(records_dir=records_dir, coach_method="rule", new_seed=seeds(5000)))
-    after = c2.get("/api/history").json()
-    assert after == before
-    assert after["current"]["round"] == 2
-    assert after["current"]["asked"] == [{"question": first_q, "answer": a1}]
-    assert [h["round"] for h in after["finished"]] == [1]
-
-    # The open round continues: limits still count the question asked before the restart.
-    assert c2.post("/api/round/2/ask", json={"question": first_q}).status_code == 400
-    cur, customer, shelf = hidden_customer(rnd, 2)
-    r = c2.post("/api/round/2/recommend", json={"shade_id": shelf.correct_ids[0]})
-    assert r.status_code == 200
-    assert [h["round"] for h in c2.get("/api/history").json()["finished"]] == [1, 2]
-
-
-def test_answers_after_restart_match_an_uninterrupted_round(tmp_path):
-    """Answers are drawn in question order; a restart in between must not change them."""
-    qs = QUESTIONS[:3]
-    a_dir, b_dir = tmp_path / "a", tmp_path / "b"
-    ca = TestClient(create_app(records_dir=a_dir, coach_method="rule", new_seed=seeds()))
-    ca.post("/api/round/new")
-    straight = [ca.post("/api/round/1/ask", json={"question": q}).json()["answer"] for q in qs]
-
-    cb = TestClient(create_app(records_dir=b_dir, coach_method="rule", new_seed=seeds()))
-    cb.post("/api/round/new")
-    split = []
-    for q in qs:
-        cb = TestClient(create_app(records_dir=b_dir, coach_method="rule", new_seed=seeds(9000)))
-        split.append(cb.post("/api/round/1/ask", json={"question": q}).json()["answer"])
-    assert split == straight
+@pytest.mark.parametrize("user", ["A", "B", "C"])
+@pytest.mark.parametrize("seed", [1, 2])
+def test_rule_coach_from_browser_history_matches_experiment(user, seed):
+    """Send the first k rounds of an experiment session as browser history (with the
+    session's seed): round k+1 must get the same settings and decision, and the same
+    customer and shelf, as in the experiment record."""
+    expected = runner.run_session("rule_coach", user, seed, "check")
+    c = TestClient(make_app(new_seed=lambda: seed))
+    for k in range(len(expected)):
+        history = json.loads(json.dumps(expected[:k], ensure_ascii=False))  # as localStorage
+        r = c.post("/api/round/new", json={"player_id": "p1", "history": history})
+        assert r.status_code == 200, r.text
+        rnd = r.json()
+        assert rnd["round"] == k + 1
+        h = c.app.state.open_rounds[rnd["round_id"]]
+        res = c.post(f"/api/round/{rnd['round_id']}/recommend",
+                     json={"shade_id": h.shelf.shade_ids[0]}).json()
+        got, want = res["record"], expected[k]
+        assert got["settings"] == want["settings"], k
+        assert got["decision"] == want["decision"], k
+        assert got["customer"] == want["customer"], k
+        assert got["shelf"] == want["shelf"], k
+        assert got["seed"] == want["seed"] == seed
+        if k:
+            direct = coach_rule.decide(coach_view(expected[:k]), seed, k + 1)
+            assert got["decision"]["reason"] == direct["reason"]
 
 
-# --- score equals the grader, record has SPEC 14.1 fields --------------------------
+# --- several players at once --------------------------------------------------------
 
-@pytest.mark.parametrize("questions_pick", [("all", "correct"), ("none", "wrong"), ("mixed", "wrong")])
-def test_score_matches_grader(client, records_dir, questions_pick):
-    how, pick = questions_pick
-    if how == "all":
-        qs = None
-    elif how == "none":
-        qs = []
-    else:
-        qs = [QUESTIONS[0], QUESTIONS[5]]
-    rnd, customer, shelf, asked, shade, res = play_full(client, records_dir, questions=qs, pick=pick)
-    expected = grade(Customer(type=customer.type, conditions=customer.conditions,
-                              first_words_condition=customer.first_words_condition),
-                     list(shelf.shade_ids), asked, shade)
+def play_two_rounds_alone(player_id, seed_list):
+    """What one player gets with nobody else on the server."""
+    it = iter(seed_list)
+    p = Player(TestClient(make_app(new_seed=lambda: next(it))), player_id)
+    out = []
+    for _ in range(2):
+        rnd = p.new()
+        h = p.hidden(rnd)
+        answers = [p.ask(rnd, q).json()["answer"] for q in QUESTIONS[:3]]
+        out.append((rnd["first_words"], answers,
+                    p.recommend(rnd, h.shelf.shade_ids[1]).json()["record"]))
+    return out
+
+
+def test_two_players_interleaved_do_not_affect_each_other():
+    """Interleaved requests give exactly what each player would get alone."""
+    seed_lists = {"x": [11, 12], "y": [21, 22]}
+    pending = {"x": iter(seed_lists["x"]), "y": iter(seed_lists["y"])}
+    current = {}
+    c = TestClient(make_app(new_seed=lambda: next(pending[current["who"]])))
+    x, y = Player(c, "x"), Player(c, "y")
+    got = {"x": [], "y": []}
+    for _ in range(2):
+        current["who"] = "x"
+        rx = x.new()
+        current["who"] = "y"
+        ry = y.new()
+        assert rx["round_id"] != ry["round_id"]
+        ax, ay = [], []
+        for q in QUESTIONS[:3]:  # alternate x and y on every question
+            ax.append(x.ask(rx, q).json()["answer"])
+            ay.append(y.ask(ry, q).json()["answer"])
+        hx, hy = x.hidden(rx), y.hidden(ry)
+        recx = x.recommend(rx, hx.shelf.shade_ids[1]).json()["record"]
+        # y's round is still open and unchanged after x finished
+        assert [a["answer"] for a in c.get(f"/api/round/{ry['round_id']}").json()["asked"]] == ay
+        recy = y.recommend(ry, hy.shelf.shade_ids[1]).json()["record"]
+        got["x"].append((rx["first_words"], ax, recx))
+        got["y"].append((ry["first_words"], ay, recy))
+
+    for who in ("x", "y"):
+        alone = play_two_rounds_alone(who, seed_lists[who])
+        assert got[who] == alone
+
+
+def test_many_players_in_threads():
+    """Eight browsers play three rounds each at the same time; each gets its own rounds."""
+    c = TestClient(create_app(coach_method="rule"))
+    errors, players = [], [Player(c, f"t{i}") for i in range(8)]
+
+    def run(p):
+        try:
+            for _ in range(3):
+                rnd, h, qs, _, shade, res = p.play(questions=QUESTIONS[:2] + [QUESTIONS[5]],
+                                                   pick="wrong")
+                want = grade(h.customer.for_grading(), list(h.shelf.shade_ids), qs, shade)
+                assert res["score"] == want.score
+                assert res["record"]["player_id"] == p.player_id
+        except Exception as exc:  # re-raised in the main thread below
+            errors.append(exc)
+
+    threads = [threading.Thread(target=run, args=(p,)) for p in players]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors, errors
+    for p in players:
+        assert [r["round"] for r in p.history] == [1, 2, 3]
+        assert {r["player_id"] for r in p.history} == {p.player_id}
+    assert not c.app.state.open_rounds
+
+
+# --- restart: open rounds are in memory only ------------------------------------------
+
+def test_unknown_round_id_after_restart_is_404():
+    c1 = TestClient(make_app())
+    p = Player(c1)
+    p.play()
+    rnd = p.new()
+    assert p.ask(rnd, QUESTIONS[4]).status_code == 200
+
+    c2 = TestClient(make_app())  # the server restarted: a new app, empty memory
+    rid = rnd["round_id"]
+    for resp in (c2.get(f"/api/round/{rid}"),
+                 c2.post(f"/api/round/{rid}/ask", json={"question": QUESTIONS[0]}),
+                 c2.post(f"/api/round/{rid}/recommend",
+                         json={"shade_id": rnd["shelf"][0]["shade_id"]})):
+        assert resp.status_code == 404
+        assert resp.json() == {"detail": ROUND_NOT_FOUND}
+
+    # The browser still has its finished round and starts round 2 on the new server.
+    p.client = c2
+    assert p.new()["round"] == 2
+
+
+def test_open_rounds_are_capped(monkeypatch):
+    monkeypatch.setattr(app_mod, "MAX_OPEN_ROUNDS", 3)
+    c = TestClient(make_app())
+    p = Player(c)
+    ids = [p.new()["round_id"] for _ in range(5)]
+    assert list(c.app.state.open_rounds) == ids[2:]
+    assert c.get(f"/api/round/{ids[0]}").status_code == 404
+
+
+# --- what the browser sends is checked --------------------------------------------------
+
+def finished_history(n=2):
+    return runner.run_session("rule_coach", "A", 3, "check")[:n]
+
+
+@pytest.mark.parametrize("change", [
+    lambda h: h.__setitem__(0, {**h[0], "round": 2}),
+    lambda h: h.reverse(),
+    lambda h: h[0]["settings"].__setitem__("customer_type", "아무 손님"),
+    lambda h: h[0]["settings"].__setitem__("difficulty", "매우 어려움"),
+    lambda h: h[0]["customer"].__setitem__("first_words_condition", "향"),
+    lambda h: h[0]["questions"].__setitem__(0, "립스틱 좋아하세요?"),
+    lambda h: h[0].pop("score"),
+    lambda h: h[0]["violated_conditions"].append("향"),
+])
+def test_bad_history_is_refused(client, change):
+    history = finished_history()
+    change(history)
+    r = client.post("/api/round/new", json={"player_id": "p1", "history": history})
+    assert r.status_code == 422
+    assert not client.app.state.open_rounds
+
+
+@pytest.mark.parametrize("pid", ["", "a b", "x" * 65, "한글", "a/b"])
+def test_bad_player_id_is_refused(client, pid):
+    assert client.post("/api/round/new", json={"player_id": pid, "history": []}).status_code == 422
+
+
+def test_too_long_history_is_refused(client):
+    one = finished_history(1)[0]
+    history = [{**one, "round": i + 1} for i in range(app_mod.MAX_HISTORY_ROUNDS + 1)]
+    r = client.post("/api/round/new", json={"player_id": "p1", "history": history})
+    assert r.status_code == 422
+
+
+# --- records: never read; RECORDS_DIR only gets a copy ----------------------------------
+
+def test_no_records_dir_writes_nothing(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    c = TestClient(make_app())
+    assert c.app.state.plays_file is None
+    Player(c).play()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_records_dir_gets_each_record_and_is_never_read(tmp_path):
+    plays = tmp_path / "records" / "plays.jsonl"
+    plays.parent.mkdir()
+    plays.write_text("this is not json\n", encoding="utf-8")  # reading it would fail
+    c = TestClient(make_app(records_dir=tmp_path / "records"))
+    p = Player(c)
+    res1 = p.play()[-1]
+    res2 = p.play(questions=[], pick="wrong")[-1]
+    lines = plays.read_text(encoding="utf-8").splitlines()
+    assert lines[0] == "this is not json"
+    assert [json.loads(l) for l in lines[1:]] == [res1["record"], res2["record"]]
+    assert res2["record"]["round"] == 2  # from the browser history, not the file
+
+
+def test_records_dir_from_environment(tmp_path, monkeypatch):
+    monkeypatch.setenv("RECORDS_DIR", str(tmp_path / "env_records"))
+    c = TestClient(make_app())
+    Player(c).play()
+    lines = (tmp_path / "env_records" / "plays.jsonl").read_text(encoding="utf-8").splitlines()
+    assert len(lines) == 1
+
+
+# --- score equals the grader, record has SPEC 14.1 fields ------------------------------
+
+@pytest.mark.parametrize("how,pick", [("all", "correct"), ("none", "wrong"), ("mixed", "wrong")])
+def test_score_matches_grader(player, how, pick):
+    qs = {"all": None, "none": [], "mixed": [QUESTIONS[0], QUESTIONS[5]]}[how]
+    rnd, h, asked, answers, shade, res = player.play(questions=qs, pick=pick)
+    expected = grade(h.customer.for_grading(), list(h.shelf.shade_ids), asked, shade)
     assert res["score"] == expected.score
     assert res["violated_conditions"] == expected.violated_conditions
     assert res["is_correct"] == expected.is_correct
     assert res["asked_conditions"] == expected.asked_conditions
-    rec = json.loads(open(records_dir / "plays.jsonl", encoding="utf-8").read().splitlines()[-1])
-    assert rec["score"] == expected.score
-    # The shade's labels decide the violated conditions (SPEC 8.1), as the grader says.
+    assert res["record"]["score"] == expected.score
     labels = shade_conditions(load_shades()[shade])
-    assert expected.violated_conditions == [c for c in CONDITIONS if labels[c] != customer.conditions[c]]
+    assert expected.violated_conditions == [c for c in CONDITIONS
+                                            if labels[c] != h.customer.conditions[c]]
 
 
-def test_record_line_has_every_spec_14_field(client, records_dir):
-    play_full(client, records_dir)
-    play_full(client, records_dir, questions=[], pick="wrong")
-    lines = open(records_dir / "plays.jsonl", encoding="utf-8").read().splitlines()
-    assert len(lines) == 2
-    for line in lines:
-        rec = json.loads(line)
-        assert set(rec) == {"run_id", "method", "round", "player_id", "seed", "settings",
-                            "decision", "customer", "shelf", "questions", "asked_conditions",
-                            "recommended_shade_id", "is_correct", "violated_conditions", "score"}
+def test_record_has_every_spec_14_field(player):
+    player.play()
+    player.play(questions=[], pick="wrong")
+    for rec in player.history:
+        assert set(rec) == SPEC_14_FIELDS
         assert rec["run_id"] == "game"
         assert rec["method"] == "rule_coach"
-        assert rec["player_id"] == PLAYER_ID
+        assert rec["player_id"] == "p1"
         assert isinstance(rec["seed"], int)
-        assert set(rec["settings"]) == {"customer_type", "difficulty", "hint", "level_up"}
+        assert set(rec["settings"]) == set(SETTINGS_KEYS)
         assert set(rec["decision"]) == {"decider", "target_weakness", "reason",
                                         "type_matches_target", "ai_original", "invalid_reasons"}
         assert set(rec["customer"]) == {"conditions", "first_words_condition", "first_words"}
         assert set(rec["customer"]["conditions"]) == set(CONDITIONS)
         assert len(rec["shelf"]) == 9
         assert set(rec["score"]) == {"recommendation", "questions", "total"}
-    r1, r2 = (json.loads(l) for l in lines)
+    r1, r2 = player.history
     assert r1["decision"]["decider"] == "start" and r1["decision"]["type_matches_target"] is None
     assert r2["decision"]["decider"] == "rule"
-    # Each round gets its own fresh seed.
     assert r1["seed"] != r2["seed"]
 
 
-def test_default_seed_is_fresh_each_round(records_dir):
-    c = TestClient(create_app(records_dir=records_dir, coach_method="rule"))
-    play_full(c, records_dir)
-    play_full(c, records_dir)
-    recs = [json.loads(l) for l in open(records_dir / "plays.jsonl", encoding="utf-8")]
-    assert all(isinstance(r["seed"], int) for r in recs)
-    assert recs[0]["seed"] != recs[1]["seed"]
+def test_default_seed_is_fresh_each_round():
+    p = Player(TestClient(create_app(coach_method="rule")))
+    p.play()
+    p.play()
+    assert p.history[0]["seed"] != p.history[1]["seed"]
 
 
 # --- coach method setting --------------------------------------------------------------
 
-def test_coach_method_ai_is_not_ready_yet(records_dir):
+def test_coach_method_ai_is_not_ready_yet():
     with pytest.raises(NotImplementedError):
-        create_app(records_dir=records_dir, coach_method="ai")
+        create_app(coach_method="ai")
 
 
-def test_unknown_coach_method_is_refused(records_dir):
+def test_unknown_coach_method_is_refused():
     with pytest.raises(ValueError):
-        create_app(records_dir=records_dir, coach_method="magic")
+        create_app(coach_method="magic")
 
 
-def test_coach_method_from_environment(records_dir, monkeypatch):
+def test_coach_method_from_environment(monkeypatch):
     monkeypatch.setenv("COACH_METHOD", "ai")
     with pytest.raises(NotImplementedError):
-        create_app(records_dir=records_dir)
+        create_app()
     monkeypatch.setenv("COACH_METHOD", "rule")
-    assert create_app(records_dir=records_dir).state.coach_method == "rule"
+    assert create_app().state.coach_method == "rule"

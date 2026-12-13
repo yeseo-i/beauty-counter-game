@@ -1,0 +1,15 @@
+# Render Blueprint: one Docker web service (not deployed yet).
+# Secrets are not written here: OPENROUTER_API_KEY uses sync: false, so Render asks
+# for its value in the Dashboard when the service is first created.
+services:
+  - type: web
+    name: beauty-counter-game
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/config
+    envVars:
+      - key: COACH_METHOD
+        value: rule
+      - key: OPENROUTER_API_KEY
+        sync: false

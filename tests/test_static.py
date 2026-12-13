@@ -19,8 +19,7 @@ def dist(tmp_path):
 
 
 def make(tmp_path, static_dir):
-    return TestClient(create_app(records_dir=tmp_path / "records", coach_method="rule",
-                                 static_dir=static_dir))
+    return TestClient(create_app(coach_method="rule", static_dir=static_dir))
 
 
 def test_root_serves_built_screen(tmp_path, dist):
@@ -36,18 +35,16 @@ def test_root_serves_built_screen(tmp_path, dist):
 
 def test_api_unchanged_with_screen(tmp_path, dist):
     c = make(tmp_path, dist)
-    h = c.get("/api/history")
-    assert h.status_code == 200
-    assert h.json() == {"coach_method": "rule", "conditions": ["톤", "밝기", "분위기", "예산"],
-                        "finished": [], "current": None}
-    r = c.post("/api/round/new")
+    assert c.get("/api/config").json() == {"coach_method": "rule"}
+    r = c.post("/api/round/new", json={"player_id": "p1", "history": []})
     assert r.status_code == 200 and r.json()["round"] == 1
-    q = c.post("/api/round/1/ask", json={"question": r.json()["questions"][4]})
+    rid = r.json()["round_id"]
+    q = c.post(f"/api/round/{rid}/ask", json={"question": r.json()["questions"][4]})
     assert q.status_code == 200 and q.json()["answer"]
-    assert c.post("/api/round/new").status_code == 409
+    assert c.get(f"/api/round/{rid}").json()["asked"][0]["answer"] == q.json()["answer"]
     # Unknown API paths stay JSON 404s from the API, not files or the screen.
-    for method, path in (("get", "/api/nothing"), ("post", "/api/round/1/nothing"),
-                         ("get", "/api/index.html")):
+    for method, path in (("get", "/api/nothing"), ("post", f"/api/round/{rid}/nothing"),
+                         ("get", "/api/index.html"), ("get", "/api/round/no-such-id")):
         resp = getattr(c, method)(path)
         assert resp.status_code == 404
         assert resp.headers["content-type"].startswith("application/json")
@@ -70,7 +67,7 @@ def test_without_build_root_says_how_to_build_and_api_works(tmp_path):
     c = make(tmp_path, tmp_path / "no_dist")
     r = c.get("/")
     assert r.status_code == 404 and r.text == NOT_BUILT
-    assert c.get("/api/history").status_code == 200
+    assert c.get("/api/config").status_code == 200
 
 
 @pytest.mark.skipif(not (DEFAULT_STATIC_DIR / "index.html").is_file(),

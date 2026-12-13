@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
-import { api } from './api'
-import type { Card, CoachMemo, History, Result, Round } from './api'
+import { api, ApiError } from './api'
+import type { Card, CoachMemo, PlayRecord, Result, Round } from './api'
+import { currentRoundId, loadRecords, playerId, saveRecords, setCurrentRoundId } from './storage'
 
 const DECIDER_NAMES: Record<string, string> = {
   start: '시작 설정',
@@ -9,6 +10,7 @@ const DECIDER_NAMES: Record<string, string> = {
   fallback: '단순 코치 (AI 답이 보기 밖이라 대신 정함)',
   random: '무작위',
 }
+const LOST_MESSAGE = '판이 끊겼어요. 새 판을 시작해 주세요'
 
 function yesNo(v: boolean) {
   return v ? '예' : '아니요'
@@ -38,9 +40,8 @@ function SettingsLine({ memo }: { memo: CoachMemo }) {
   )
 }
 
-function ShadeCard({ card, conditions, className, onClick, disabled }: {
+function ShadeCard({ card, className, onClick, disabled }: {
   card: Card
-  conditions: string[]
   className: string
   onClick?: () => void
   disabled: boolean
@@ -49,8 +50,8 @@ function ShadeCard({ card, conditions, className, onClick, disabled }: {
     <button type="button" className={`card ${className}`} onClick={onClick} disabled={disabled}>
       <div className="chip" style={{ background: card.hex }} />
       <div className="labels">
-        {conditions.map((c) => (
-          <span className="label" key={c}>{card.labels[c]}</span>
+        {Object.entries(card.labels).map(([cond, label]) => (
+          <span className="label" key={cond}>{label}</span>
         ))}
       </div>
       <div>{card.brand}</div>
@@ -61,18 +62,15 @@ function ShadeCard({ card, conditions, className, onClick, disabled }: {
 }
 
 export default function App() {
-  const [history, setHistory] = useState<History | null>(null)
+  const [coachMethod, setCoachMethod] = useState<string | null>(null)
+  const [records, setRecords] = useState<PlayRecord[]>([])
   const [round, setRound] = useState<Round | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  const [lost, setLost] = useState(false)
+  const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-
-  async function refresh() {
-    const h = await api.history()
-    setHistory(h)
-    return h
-  }
 
   async function run(action: () => Promise<void>) {
     setBusy(true)
@@ -80,45 +78,80 @@ export default function App() {
     try {
       await action()
     } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
+      if (e instanceof ApiError && e.status === 404 && round !== null) {
+        roundLost()
+      } else {
+        setError(e instanceof Error ? e.message : String(e))
+      }
     } finally {
       setBusy(false)
     }
   }
 
+  // The server no longer has the open round (e.g. it restarted).
+  function roundLost() {
+    setCurrentRoundId(null)
+    setRound(null)
+    setResult(null)
+    setSelected(null)
+    setLost(true)
+  }
+
   useEffect(() => {
-    run(async () => {
-      const h = await refresh()
-      setRound(h.current)
-    })
+    const loaded = loadRecords()
+    if (loaded === null) {
+      setError('저장된 기록을 읽을 수 없어 새로 시작합니다 (원래 값은 따로 보관했습니다).')
+    }
+    setRecords(loaded ?? [])
+    ;(async () => {
+      try {
+        setCoachMethod((await api.config()).coach_method)
+        const id = currentRoundId()
+        if (id) {
+          try {
+            setRound(await api.getRound(id))
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 404) roundLost()
+            else throw e
+          }
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e))
+      } finally {
+        setReady(true)
+      }
+    })()
   }, [])
 
   const startNext = () =>
     run(async () => {
-      const r = await api.newRound()
+      const r = await api.newRound(playerId(), records)
+      setCurrentRoundId(r.round_id)
       setRound(r)
       setResult(null)
       setSelected(null)
-      await refresh()
+      setLost(false)
     })
 
   const ask = (question: string) =>
     run(async () => {
       if (!round) return
-      const a = await api.ask(round.round, question)
+      const a = await api.ask(round.round_id, question)
       setRound({ ...round, asked: [...round.asked, { question: a.question, answer: a.answer }] })
     })
 
   const recommend = () =>
     run(async () => {
       if (!round || !selected) return
-      const res = await api.recommend(round.round, selected)
+      const res = await api.recommend(round.round_id, selected)
+      const next = [...records, res.record]
+      saveRecords(next)
+      setRecords(next)
+      setCurrentRoundId(null)
       setResult(res)
-      await refresh()
     })
 
-  const conditions = history?.conditions ?? []
-  const done = result !== null && round !== null && result.round === round.round
+  const done = result !== null && round !== null && result.round_id === round.round_id
   const askedQuestions = new Set(round?.asked.map((a) => a.question) ?? [])
   const noQuestionsLeft = round !== null && round.asked.length >= round.max_questions
 
@@ -134,13 +167,14 @@ export default function App() {
   return (
     <main>
       <h1>Beauty Counter Game</h1>
-      <p className="muted">코치 방식: {history?.coach_method ?? '…'}</p>
+      <p className="muted">코치 방식: {coachMethod ?? '…'}</p>
       {error && <p className="error">오류: {error}</p>}
 
       {round === null && (
         <section>
-          <button type="button" onClick={startNext} disabled={busy || history === null}>
-            {history && history.finished.length > 0 ? '다음 판' : '첫 판 시작'}
+          {lost && <p className="error">{LOST_MESSAGE}</p>}
+          <button type="button" onClick={startNext} disabled={busy || !ready}>
+            {lost ? '새 판 시작' : records.length > 0 ? '다음 판' : '첫 판 시작'}
           </button>
         </section>
       )}
@@ -177,7 +211,7 @@ export default function App() {
             <h2>진열대</h2>
             <div className="shelf">
               {round.shelf.map((card) => (
-                <ShadeCard key={card.shade_id} card={card} conditions={conditions}
+                <ShadeCard key={card.shade_id} card={card}
                   className={cardClass(card)} disabled={busy || done}
                   onClick={() => setSelected(card.shade_id)} />
               ))}
@@ -209,7 +243,7 @@ export default function App() {
                   <th>손님의 숨은 조건</th>
                   <td>
                     {result.customer.type} —{' '}
-                    {conditions.map((c) => `${c} ${result.customer.conditions[c]}`).join(', ')}
+                    {Object.entries(result.customer.conditions).map(([c, v]) => `${c} ${v}`).join(', ')}
                     {' '}(첫마디: {result.customer.first_words_condition})
                   </td>
                 </tr>
@@ -233,9 +267,9 @@ export default function App() {
       )}
 
       <section>
-        <h2>지난 판 기록</h2>
-        {history && history.finished.length === 0 && <p className="muted">아직 끝난 판이 없습니다.</p>}
-        {history && history.finished.length > 0 && (
+        <h2>지난 판 기록 (이 브라우저에 저장)</h2>
+        {records.length === 0 && <p className="muted">아직 끝난 판이 없습니다.</p>}
+        {records.length > 0 && (
           <table>
             <thead>
               <tr>
@@ -244,7 +278,7 @@ export default function App() {
               </tr>
             </thead>
             <tbody>
-              {[...history.finished].reverse().map((h) => (
+              {[...records].reverse().map((h) => (
                 <tr key={h.round}>
                   <td>{h.round}</td>
                   <td>{h.settings.customer_type}</td>
@@ -253,7 +287,7 @@ export default function App() {
                   <td>{h.score.total} ({h.score.recommendation}+{h.score.questions})</td>
                   <td>{h.is_correct ? 'O' : 'X'}</td>
                   <td>{h.violated_conditions.join(', ') || '없음'}</td>
-                  <td>{DECIDER_NAMES[h.decision.decided_by] ?? h.decision.decided_by}</td>
+                  <td>{DECIDER_NAMES[h.decision.decider] ?? h.decision.decider}</td>
                   <td>{h.decision.reason}</td>
                 </tr>
               ))}

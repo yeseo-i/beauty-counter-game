@@ -1,0 +1,16 @@
+# Never send these to the Docker build.
+.venv/
+**/node_modules/
+records/
+.env
+.env.*
+!.env.example
+
+# Not needed in the image (built inside it, or not used at run time).
+.git/
+frontend/dist/
+**/__pycache__/
+.pytest_cache/
+experiments/runs/
+data/raw/
+data/products.json

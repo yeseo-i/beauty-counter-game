@@ -1,4 +1,4 @@
-// Calls to the backend (through the Vite proxy /api). No game rules here.
+// Calls to the backend (through /api). No game rules here.
 
 export type Settings = {
   customer_type: string
@@ -26,6 +26,7 @@ export type QA = { question: string; answer: string }
 
 // While a round is open the server sends only difficulty and the hint (SPEC 14.3).
 export type Round = {
+  round_id: string
   round: number
   first_words: string
   hint: string | null
@@ -41,7 +42,21 @@ export type CoachMemo = { round: number; settings: Settings; decision: Decision 
 
 export type Score = { recommendation: number; questions: number; total: number }
 
+// A finished round as the server wrote it (SPEC 14.1). The browser keeps these in
+// localStorage and sends them back unchanged with every new-round request.
+export type PlayRecord = {
+  round: number
+  seed: number
+  settings: Settings
+  decision: { decider: string; target_weakness: string; reason: string }
+  is_correct: boolean
+  violated_conditions: string[]
+  score: Score
+  [key: string]: unknown
+}
+
 export type Result = {
+  round_id: string
   round: number
   recommended_shade_id: string
   is_correct: boolean
@@ -52,26 +67,15 @@ export type Result = {
   correct_shade_ids: string[]
   customer: { type: string; conditions: Record<string, string>; first_words_condition: string }
   coach_memo: CoachMemo  // why this round was set this way (shown after the result)
+  record: PlayRecord
 }
 
-export type Summary = {
-  round: number
-  seed: number
-  settings: Settings
-  decision: Decision
-  first_words: string
-  questions: string[]
-  recommended_shade_id: string
-  is_correct: boolean
-  violated_conditions: string[]
-  score: Score
-}
-
-export type History = {
-  coach_method: string
-  conditions: string[]
-  finished: Summary[]
-  current: Round | null
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
 }
 
 async function call<T>(method: string, path: string, body?: unknown): Promise<T> {
@@ -83,17 +87,21 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
   const data = await res.json().catch(() => null)
   if (!res.ok) {
     const detail = data && typeof data.detail === 'string' ? data.detail : res.statusText
-    throw new Error(`${res.status}: ${detail}`)
+    throw new ApiError(res.status, `${res.status}: ${detail}`)
   }
   return data as T
 }
 
+const enc = encodeURIComponent
+
 export const api = {
-  history: () => call<History>('GET', '/api/history'),
-  newRound: () => call<Round>('POST', '/api/round/new'),
-  ask: (round: number, question: string) =>
-    call<{ round: number; question: string; answer: string; questions_left: number }>(
-      'POST', `/api/round/${round}/ask`, { question }),
-  recommend: (round: number, shade_id: string) =>
-    call<Result>('POST', `/api/round/${round}/recommend`, { shade_id }),
+  config: () => call<{ coach_method: string }>('GET', '/api/config'),
+  newRound: (player_id: string, history: PlayRecord[]) =>
+    call<Round>('POST', '/api/round/new', { player_id, history }),
+  getRound: (id: string) => call<Round>('GET', `/api/round/${enc(id)}`),
+  ask: (id: string, question: string) =>
+    call<{ round_id: string; question: string; answer: string; questions_left: number }>(
+      'POST', `/api/round/${enc(id)}/ask`, { question }),
+  recommend: (id: string, shade_id: string) =>
+    call<Result>('POST', `/api/round/${enc(id)}/recommend`, { shade_id }),
 }
