@@ -7,14 +7,16 @@ No new behaviour rules. Scenario names and weaknesses stay out of the coach's in
         --run-id extended_rule_random --summary experiments/results/extended_rule_random.md
 """
 import argparse
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean
 
 from backend.game.coach import PRACTICE_TYPE
-from backend.game.records import RUNS_DIR, write_jsonl
+from backend.game.records import RUNS_DIR
 from backend.game.shelf import EASY, HARD, MEDIUM
 from experiments.runner import METHODS, run_custom_session, start_runs
+from experiments.sessions import ExperimentStopped, RunMismatch, run_sessions
 
 ROUNDS = 20               # SPEC 17.2
 SEEDS = tuple(range(1, 11))
@@ -135,18 +137,19 @@ METRICS = {"S1": s1_metrics, "S2": s2_metrics, "S3": s3_metrics}
 
 # --- run and report -------------------------------------------------------------
 
-def run_extended(methods, run_id, seeds=SEEDS, scenarios=tuple(SCENARIOS), runs_dir=RUNS_DIR):
+def run_extended(methods, run_id, seeds=SEEDS, scenarios=tuple(SCENARIOS), runs_dir=RUNS_DIR,
+                 restart=False):
+    """Like runner.run_experiment: resumable, stops if the AI service is unavailable."""
     for m in methods:
         if m not in METHODS:
             raise ValueError(f"unknown method {m!r}; known: {sorted(METHODS)}")
-    start_runs(methods, run_id, runs_dir)
-    records = []
-    for m in methods:
-        for sc in scenarios:
-            for seed in seeds:
-                records.extend(run_scenario(m, sc, seed, run_id))
-    write_jsonl(Path(runs_dir) / f"{run_id}.jsonl", records)
-    return records
+    plan = {"kind": "extended", "methods": list(methods),
+            "players": [player_id(sc) for sc in scenarios], "seeds": list(seeds), "rounds": ROUNDS}
+    tasks = [((m, player_id(sc), seed),
+              lambda m=m, sc=sc, seed=seed: run_scenario(m, sc, seed, run_id))
+             for m in methods for sc in scenarios for seed in seeds]
+    return run_sessions(run_id, runs_dir, plan, tasks, restart=restart,
+                        on_start=lambda fresh: start_runs(methods, run_id, runs_dir, fresh))
 
 
 def compute(records):
@@ -244,13 +247,22 @@ def summary_markdown(results, run_id, runs_file):
     return "\n".join(L) + "\n"
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="SPEC 17 extended experiment")
     ap.add_argument("--methods", nargs="+", required=True)
     ap.add_argument("--run-id", required=True)
     ap.add_argument("--summary", required=True)
-    args = ap.parse_args()
-    records = run_extended(args.methods, args.run_id)
+    ap.add_argument("--restart", action="store_true",
+                    help="start the run id over instead of resuming it")
+    ap.add_argument("--runs-dir", default=str(RUNS_DIR), help="where records go (default experiments/runs)")
+    args = ap.parse_args(argv)
+    try:
+        records = run_extended(args.methods, args.run_id, restart=args.restart,
+                               runs_dir=args.runs_dir)
+    except ExperimentStopped:
+        sys.exit(3)   # the message is already printed; the same command resumes
+    except RunMismatch as exc:
+        sys.exit(f"오류: {exc}")
     md = summary_markdown(compute(records), args.run_id, f"experiments/runs/{args.run_id}.jsonl")
     Path(args.summary).parent.mkdir(parents=True, exist_ok=True)
     Path(args.summary).write_text(md, encoding="utf-8")

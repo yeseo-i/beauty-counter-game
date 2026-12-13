@@ -19,13 +19,22 @@ import httpx
 from backend.game.coach import PRACTICE_TYPE, level_up_for, step_difficulty
 from backend.game.coach_ai import TOOL_NAME, WEAKNESS_ORDER
 
-SUMMARY_RE = re.compile(r"```json\n(.*?)\n```", re.S)
+COUNTS_RE = re.compile(r"^최근 \d+~\d+판: (.*)$", re.M)
+CLEAN_RE = re.compile(r"^연속 무실수: (\d+)판$", re.M)
+TYPES_RE = re.compile(r"^보낸 손님: (.*)$", re.M)
+ROW_RE = re.compile(r"^(\d+),([^,]+),([^,]+),([OX]),([OX]),(\d+),(\S+)$", re.M)
 
 
 def summary_of(body):
-    """The summary JSON the coach put in the first user message."""
-    first_user = next(m for m in body["messages"] if m["role"] == "user")
-    return json.loads(SUMMARY_RE.search(first_user["content"]).group(1))
+    """The few facts simple_policy needs, read off the first user message (SPEC 11.5 text)."""
+    text = next(m for m in body["messages"] if m["role"] == "user")["content"]
+    pairs = lambda line: {k: int(v) for k, v in (x.rsplit(" ", 1) for x in line.split(", "))}
+    rows = ROW_RE.findall(text)
+    last = rows[-1]
+    return {"mistakes_recent": pairs(COUNTS_RE.search(text).group(1)),
+            "clean_streak": int(CLEAN_RE.search(text).group(1)),
+            "customer_types_total": pairs(TYPES_RE.search(text).group(1)),
+            "last_round": int(last[0]), "last_difficulty": last[2], "last_score": int(last[5])}
 
 
 def tool_already_used(body):
@@ -34,11 +43,11 @@ def tool_already_used(body):
 
 def simple_policy(body):
     """A fixed, rule-like answer read off the summary. Asks for the tool once when the
-    last round was wrong, so dry runs exercise both one-call and two-call decisions."""
+    last round scored under 60 (a wrong recommendation), so dry runs exercise both
+    one-call and two-call decisions."""
     s = summary_of(body)
-    last = s["rounds"][-1]
-    if not tool_already_used(body) and not last["correct"]:
-        return json.dumps({"tool": TOOL_NAME, "round": last["round"]})
+    if not tool_already_used(body) and s["last_score"] < 60:
+        return json.dumps({"tool": TOOL_NAME, "round": s["last_round"]})
     recent = s["mistakes_recent"]
     best = max(recent[w] for w in WEAKNESS_ORDER)
     target = "none" if best == 0 else next(w for w in WEAKNESS_ORDER if recent[w] == best)
@@ -48,7 +57,7 @@ def simple_policy(body):
     else:
         customer_type = PRACTICE_TYPE[target]
     previous = s["last_difficulty"]
-    step = 1 if s["rounds_without_mistake_in_a_row"] >= 2 else -1 if s["last_score"] < 50 else 0
+    step = 1 if s["clean_streak"] >= 2 else -1 if s["last_score"] < 50 else 0
     difficulty = step_difficulty(previous, step)
     return json.dumps({
         "customer_type": customer_type, "difficulty": difficulty,

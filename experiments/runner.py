@@ -4,15 +4,19 @@ Round 1 uses the start setting (11.4). From round 2 the method decides from the
 coach view of the rounds so far (backend.game.coach.coach_view): play data only.
 
 Methods are chosen by name from METHODS. "ai_coach" is the AI coach (SPEC 11.5),
-built from LLM_* settings (environment or .env) the first time it is used; its
-invalid decisions and failed calls fall back to the rule coach (11.3). Its AI
-requests and responses go to experiments/runs/<run id>_ai_transcript.jsonl.
+built from LLM_* settings (environment or .env) the first time it is used. Its
+answers outside the options (and broken JSON) fall back to the rule coach and are
+counted (11.3). If the AI service is unavailable (429 after retries, timeout, ...)
+the experiment stops; finished sessions are saved and the same command resumes
+(experiments/sessions.py). AI requests and responses go to
+experiments/runs/<run id>_ai_transcript.jsonl.
 
     .venv/bin/python -m experiments.runner --methods rule_coach random \
         --run-id baseline_rule_random --summary experiments/results/baseline_rule_random.md
 """
 import argparse
 import json
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 from statistics import mean
@@ -30,10 +34,11 @@ from backend.game.coach import (
     coach_view,
     validate_decision,
 )
-from backend.game.records import RUNS_DIR, build_record, write_jsonl
+from backend.game.records import RUNS_DIR, build_record
 from backend.game.round import play_round
 from backend.game.virtual_users import VIRTUAL_USERS
 from experiments import judge
+from experiments.sessions import ExperimentStopped, RunMismatch, run_sessions
 
 ROUNDS = judge.ROUNDS_PER_SESSION
 SEEDS = tuple(range(1, 11))   # SPEC 13.1
@@ -45,7 +50,8 @@ class Method:
     decide: object          # decide(history, seed, next_round) -> decision dict (or coach_ai.AIAnswer)
     decider: str            # SPEC 14.1 decider name for its own valid decisions
     fallback_to_rule: bool  # True for the AI coach (11.3); others must never be invalid
-    on_run_start: object = None  # on_run_start(run_id, runs_dir), called once per experiment run
+    on_run_start: object = None  # on_run_start(run_id, runs_dir, fresh), once per experiment run
+    stop_on_unavailable: bool = False  # AI coach: stop the experiment when the service is unavailable
 
 
 class LazyAICoach:
@@ -64,15 +70,25 @@ class LazyAICoach:
     def decide(self, history, seed, next_round):
         return self.coach.decide(history, seed, next_round)
 
-    def start_run(self, run_id, runs_dir):
-        self.coach.set_transcript(Path(runs_dir) / f"{run_id}_ai_transcript.jsonl")
+    def start_run(self, run_id, runs_dir, fresh):
+        self.coach.set_transcript(transcript_path(run_id, runs_dir), append=not fresh)
 
 
-def ai_method(coach):
-    """Method for an AI coach object (AICoach or LazyAICoach): falls back to the rule coach."""
+def transcript_path(run_id, runs_dir):
+    return Path(runs_dir) / f"{run_id}_ai_transcript.jsonl"
+
+
+def ai_method(coach, stop_on_unavailable=True):
+    """Method for an AI coach object (AICoach or LazyAICoach).
+
+    Answers outside the options fall back to the rule coach. With stop_on_unavailable
+    (the default for experiments) an unavailable AI service stops the experiment.
+    """
     start = getattr(coach, "start_run", None) or (
-        lambda run_id, runs_dir: coach.set_transcript(Path(runs_dir) / f"{run_id}_ai_transcript.jsonl"))
-    return Method(coach.decide, DECIDER_AI, fallback_to_rule=True, on_run_start=start)
+        lambda run_id, runs_dir, fresh: coach.set_transcript(transcript_path(run_id, runs_dir),
+                                                             append=not fresh))
+    return Method(coach.decide, DECIDER_AI, fallback_to_rule=True, on_run_start=start,
+                  stop_on_unavailable=stop_on_unavailable)
 
 
 METHODS = {
@@ -82,11 +98,11 @@ METHODS = {
 }
 
 
-def start_runs(methods, run_id, runs_dir):
+def start_runs(methods, run_id, runs_dir, fresh=True):
     for m in methods:
         hook = METHODS[m].on_run_start
         if hook is not None:
-            hook(run_id, runs_dir)
+            hook(run_id, runs_dir, fresh)
 
 
 def register_method(name, method):
@@ -139,6 +155,8 @@ def run_custom_session(method_name, seed, run_id, *, rounds, start_difficulty,
         trace = None
         if isinstance(raw, coach_ai.AIAnswer):
             raw, trace = raw.decision, raw.trace
+            if method.stop_on_unavailable and trace["error_kind"] in coach_ai.STOP_KINDS:
+                raise ExperimentStopped(f"{round_no}판 결정에서 {trace['error']}")
         previous = records[-1]["settings"]["difficulty"]
         ok, why = validate_decision(raw, previous)
         if trace is not None and trace["error"]:
@@ -164,19 +182,22 @@ def run_custom_session(method_name, seed, run_id, *, rounds, start_difficulty,
     return records
 
 
-def run_experiment(methods, run_id, users=USERS, seeds=SEEDS, runs_dir=RUNS_DIR):
-    """Run every (method, user, seed) session; write runs_dir/<run_id>.jsonl; return records."""
+def run_experiment(methods, run_id, users=USERS, seeds=SEEDS, runs_dir=RUNS_DIR, restart=False):
+    """Run every (method, user, seed) session; write runs_dir/<run_id>.jsonl; return records.
+
+    Resumes a stopped run with the same id (finished sessions are not run again);
+    restart=True starts it over. Raises ExperimentStopped if the AI service is unavailable.
+    """
     for m in methods:
         if m not in METHODS:
             raise ValueError(f"unknown method {m!r}; known: {sorted(METHODS)}")
-    start_runs(methods, run_id, runs_dir)
-    records = []
-    for m in methods:
-        for user in users:
-            for seed in seeds:
-                records.extend(run_session(m, user, seed, run_id))
-    write_jsonl(Path(runs_dir) / f"{run_id}.jsonl", records)
-    return records
+    plan = {"kind": "criterion_4", "methods": list(methods),
+            "players": [player_id(u) for u in users], "seeds": list(seeds), "rounds": ROUNDS}
+    tasks = [((m, player_id(u), seed),
+              lambda m=m, u=u, seed=seed: run_session(m, u, seed, run_id))
+             for m in methods for u in users for seed in seeds]
+    return run_sessions(run_id, runs_dir, plan, tasks, restart=restart,
+                        on_start=lambda fresh: start_runs(methods, run_id, runs_dir, fresh))
 
 
 def summarize(records):
@@ -255,13 +276,22 @@ def summary_markdown(summary, run_id, runs_file):
     return "\n".join(lines) + "\n"
 
 
-def main():
+def main(argv=None):
     ap = argparse.ArgumentParser(description="SPEC 13 comparison experiment")
     ap.add_argument("--methods", nargs="+", required=True)
     ap.add_argument("--run-id", required=True)
     ap.add_argument("--summary", required=True, help="markdown file to write")
-    args = ap.parse_args()
-    records = run_experiment(args.methods, args.run_id)
+    ap.add_argument("--restart", action="store_true",
+                    help="start the run id over instead of resuming it")
+    ap.add_argument("--runs-dir", default=str(RUNS_DIR), help="where records go (default experiments/runs)")
+    args = ap.parse_args(argv)
+    try:
+        records = run_experiment(args.methods, args.run_id, restart=args.restart,
+                                 runs_dir=args.runs_dir)
+    except ExperimentStopped:
+        sys.exit(3)   # the message is already printed; the same command resumes
+    except RunMismatch as exc:
+        sys.exit(f"오류: {exc}")
     summary = summary_markdown(summarize(records), args.run_id,
                                f"experiments/runs/{args.run_id}.jsonl")
     Path(args.summary).parent.mkdir(parents=True, exist_ok=True)

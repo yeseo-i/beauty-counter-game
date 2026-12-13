@@ -90,11 +90,11 @@ def test_summary_counts_total_and_recent():
     s = summarize_history(h)
     assert s["rounds_played"] == 7
     assert s["mistakes_total"] == {"budget": 3, "brightness": 0, "mood": 1, "tone": 1}
-    assert s["recent_rounds"] == "3~7판"
+    assert s["recent_range"] == (3, 7)
     assert s["mistakes_recent"] == {"budget": 1, "brightness": 0, "mood": 0, "tone": 1}
-    assert s["previous_rounds"] == "1~2판"
+    assert s["previous_range"] == (1, 2)
     assert s["mistakes_previous"] == {"budget": 2, "brightness": 0, "mood": 1, "tone": 0}
-    assert s["rounds_without_mistake_in_a_row"] == 1
+    assert s["clean_streak"] == 1
     assert s["last_mistake_round"] == {"budget": 4, "brightness": None, "mood": 2, "tone": 6}
     assert [r["mistakes"] for r in s["rounds"]] == [["budget"], ["budget", "mood"], [],
                                                     ["budget"], [], ["tone"], []]
@@ -105,8 +105,8 @@ def test_summary_mistakes_moved_to_another_condition():
          + [view_round(n, ["mood"]) for n in range(9, 14)])
     s = summarize_history(h)
     assert s["mistakes_previous"]["budget"] == 5 and s["mistakes_recent"]["budget"] == 0
-    assert s["trend_previous_to_recent"]["budget"] == "사라짐"
-    assert s["trend_previous_to_recent"]["mood"] == "새로 생김"
+    assert s["trend"]["budget"] == "사라짐"
+    assert s["trend"]["mood"] == "새로 생김"
     assert s["change"] == "옮겨 감: budget → mood"
 
 
@@ -114,25 +114,25 @@ def test_summary_mistakes_shrinking_then_gone():
     h = [view_round(n, ["budget"]) for n in range(1, 6)] + [view_round(6, ["budget"])] + \
         [view_round(n) for n in range(7, 11)]
     s = summarize_history(h)
-    assert s["trend_previous_to_recent"]["budget"] == "줄어듦"
+    assert s["trend"]["budget"] == "줄어듦"
     assert s["change"] == "줄어듦: budget"
-    assert s["rounds_without_mistake_in_a_row"] == 4
+    assert s["clean_streak"] == 4
 
 
 def test_summary_trend_compares_rates_not_counts():
     # 1 earlier round with a budget mistake vs 5 recent rounds all with it: same rate.
     s = summarize_history([view_round(n, ["budget"]) for n in range(1, 7)])
     assert s["mistakes_previous"]["budget"] == 1 and s["mistakes_recent"]["budget"] == 5
-    assert s["trend_previous_to_recent"]["budget"] == "같음"
+    assert s["trend"]["budget"] == "같음"
     # 2 earlier rounds, 1 of 2 with mood; recent 1 of 5 with mood: fewer per round.
     h = [view_round(1, ["mood"]), view_round(2), view_round(3, ["mood"])] + \
         [view_round(n) for n in range(4, 8)]
-    assert summarize_history(h)["trend_previous_to_recent"]["mood"] == "줄어듦"
+    assert summarize_history(h)["trend"]["mood"] == "줄어듦"
 
 
 def test_summary_without_earlier_window():
     s = summarize_history([view_round(1, ["budget"]), view_round(2)])
-    assert s["previous_rounds"] is None and s["trend_previous_to_recent"] is None
+    assert s["previous_range"] is None and s["trend"] is None
     assert s["change"] == "비교할 이전 판 없음"
 
 
@@ -142,13 +142,55 @@ def test_summary_customer_types_sent():
     s = summarize_history(h)
     assert s["customer_types_total"] == {"가격 민감형": 2, "톤 확실형": 1,
                                          "밝기 까다로움형": 0, "분위기 중시형": 0}
-    assert s["customer_types_recent"] == ["톤 확실형", "가격 민감형", "가격 민감형"]
 
 
-def test_summary_lists_at_most_20_rounds():
+def test_summary_lists_at_most_8_rounds():
     s = summarize_history([view_round(n, ["tone"]) for n in range(1, 26)])
-    assert [r["round"] for r in s["rounds"]] == list(range(6, 26))
+    assert [r["round"] for r in s["rounds"]] == list(range(18, 26))
     assert s["mistakes_total"]["tone"] == 25
+
+
+def test_prompt_text_states_each_fact_once():
+    h = ([view_round(n, ["budget"], difficulty="보통", score=40) for n in range(1, 9)]
+         + [view_round(n, ["mood"], ctype="분위기 중시형", difficulty="어려움", score=80)
+            for n in range(9, 13)])
+    text = coach_ai.user_prompt(h, 13, tool_left=True)
+    assert text.splitlines()[0] == "다음 판: 13판. 도구: 1번 남음"
+    rows = [line for line in text.splitlines() if line[:1].isdigit()]
+    assert rows[0] == "5,가격 민감형,보통,X,X,40,budget"
+    assert rows[-1] == "12,분위기 중시형,어려움,X,X,80,mood" and len(rows) == 8
+    assert "실수 수 전체 12판: budget 8, brightness 0, mood 4, tone 0" in text
+    assert "최근 8~12판: budget 1, brightness 0, mood 4, tone 0" in text
+    assert "그전 3~7판: budget 5, brightness 0, mood 0, tone 0" in text
+    assert "변화(판당 비율): budget 줄어듦, mood 새로 생김 → 옮겨 감: budget → mood" in text
+    assert "마지막 실수 판: budget 8, mood 12" in text
+    assert "보낸 손님: 가격 민감형 8, 톤 확실형 0, 밝기 까다로움형 0, 분위기 중시형 4" in text
+    assert text.count("어려움") == 4   # only in the table rows
+
+
+def worst_history(n):
+    """Longest prompt text: every round has all four mistakes, hint and level_up on."""
+    types = ["밝기 까다로움형", "분위기 중시형"]
+    h = []
+    for k in range(1, n + 1):
+        r = view_round(k, ["budget", "brightness", "mood", "tone"][:3], ctype=types[k % 2],
+                       difficulty="어려움", score=100)
+        r["first_words_condition"] = "톤"
+        r["violated_conditions"] = ["톤"]
+        r["settings"].update(hint=True, level_up=True)
+        h.append(r)
+    return h
+
+
+@pytest.mark.parametrize("n", [1, 5, 9, 10, 15, 20, 1000])
+def test_prompt_at_most_3000_characters_per_request(n):
+    h = worst_history(n)
+    first = len(SYSTEM_PROMPT) + len(coach_ai.user_prompt(h, n + 1, tool_left=True))
+    tool_request = j({"tool": TOOL_NAME, "round": n})
+    second = (len(SYSTEM_PROMPT) + len(coach_ai.user_prompt(h, n + 1, tool_left=True))
+              + len(tool_request)
+              + len(coach_ai.tool_result_message(coach_ai.round_detail(h, n))))
+    assert first <= coach_ai.PROMPT_LIMIT and second <= coach_ai.PROMPT_LIMIT, (first, second)
 
 
 def test_summary_matches_rule_coach_counts_on_real_rounds():
@@ -242,12 +284,13 @@ def test_tool_used_once(monkeypatch):
     assert t["tool_used"] is True and t["tool_round"] == 1
     second = fake.requests[1]["messages"]
     assert [m["role"] for m in second] == ["system", "user", "assistant", "user"]
-    detail = json.loads(second[3]["content"].split("```json\n")[1].split("\n```")[0])
     view = coach_view([first])[0]
-    for key in ("first_words_condition", "questions", "asked_conditions",
-                "violated_conditions", "score"):
-        assert detail[key] == view[key]
-    assert "도구는 더 쓸 수 없다" in second[3]["content"]
+    sc = view["score"]
+    tool_text = second[3]["content"]
+    assert tool_text.startswith(f"도구 결과: 1판: 첫마디 {view['first_words_condition']} / ")
+    assert f"점수 {sc['recommendation']}+{sc['questions']}={sc['total']}" in tool_text
+    assert view["recommended_shade_id"] in tool_text
+    assert "도구는 다 썼다" in tool_text
 
 
 def test_tool_wanted_twice(monkeypatch):
@@ -275,32 +318,48 @@ def test_rate_limit_retry_after_is_capped(monkeypatch):
     assert rec["decision"]["decider"] == "ai" and sleeps == [coach_ai.MAX_RETRY_WAIT]
 
 
-def test_rate_limited_throughout(monkeypatch):
+UNAVAILABLE = [
+    # (script, config, expected words in the reason, kind, HTTP requests, sleeps)
+    ([429, 429, 429], CONFIG, "429", coach_ai.RATE_LIMIT, 3, [1.0, 2.0]),
+    ([httpx.ReadTimeout("no answer")], CONFIG, "시간 초과", coach_ai.TIMEOUT, 1, []),
+    ([httpx.ConnectError("down")], CONFIG, "연결 실패", coach_ai.CONNECTION, 1, []),
+    ([500], CONFIG, "HTTP 500", coach_ai.HTTP_STATUS, 1, []),
+    ([], LLMConfig("http://x/v1", "m", ""), "LLM_API_KEY", coach_ai.NOT_CONFIGURED, 0, []),
+]
+
+
+@pytest.mark.parametrize("script,config,words,kind,requests,waits", UNAVAILABLE)
+def test_experiment_stops_when_ai_unavailable(monkeypatch, script, config, words, kind,
+                                              requests, waits):
     sleeps = []
-    fake = FakeLLM(script=[429, 429, 429])
-    rec, first = one_decision(monkeypatch, fake, sleeps=sleeps)
-    d, t = assert_fell_back(rec, first, "429")
-    assert len(fake.requests) == 3 and t["http_requests"] == 3 and t["ai_calls"] == 1
-    assert sleeps == [1.0, 2.0] and d["ai_original"] is None
+    fake = FakeLLM(script=script)
+    with pytest.raises(runner.ExperimentStopped, match=words):
+        one_decision(monkeypatch, fake, config=config, sleeps=sleeps)
+    assert len(fake.requests) == requests and sleeps == waits
 
 
-def test_timeout(monkeypatch):
-    fake = FakeLLM(script=[httpx.ReadTimeout("no answer")])
-    rec, first = one_decision(monkeypatch, fake)
-    d, t = assert_fell_back(rec, first, "시간 초과")
-    assert len(fake.requests) == 1 and t["http_requests"] == 1
+@pytest.mark.parametrize("script,config,words,kind,requests,waits", UNAVAILABLE)
+def test_fallback_when_ai_unavailable_and_not_stopping(monkeypatch, script, config, words,
+                                                       kind, requests, waits):
+    """What the web server does (and an experiment Method with stop_on_unavailable=False)."""
+    coach = AICoach(config, transport=FakeLLM(script=script).transport, sleep=lambda s: None)
+    monkeypatch.setitem(runner.METHODS, "ai_coach",
+                        runner.ai_method(coach, stop_on_unavailable=False))
+    recs = runner.run_custom_session("ai_coach", 1, "t", rounds=2, start_difficulty="보통",
+                                     user_for_round=lambda n, r: "A", player="p")
+    d, t = assert_fell_back(recs[1], recs[0], words)
+    assert t["error_kind"] == kind and t["http_requests"] == requests
+    assert d["ai_original"] is None
 
 
-def test_server_error(monkeypatch):
-    rec, first = one_decision(monkeypatch, FakeLLM(script=[500]))
-    assert_fell_back(rec, first, "HTTP 500")
-
-
-def test_no_key(monkeypatch):
-    fake = FakeLLM(script=[])
-    rec, first = one_decision(monkeypatch, fake, config=LLMConfig("http://x/v1", "m", ""))
-    d, t = assert_fell_back(rec, first, "LLM_API_KEY")
-    assert fake.requests == [] and t["ai_calls"] == 0 and t["http_requests"] == 0
+@pytest.mark.parametrize("script,words", [
+    ([j(dict(GOOD, difficulty="최상"))], "보기 밖의 답"),
+    (['{"customer_type": '], "JSON으로 읽지 못함"),
+    ([j({"tool": TOOL_NAME, "round": 1})] * 2, "도구를 두 번"),
+])
+def test_experiment_keeps_falling_back_on_bad_answers(monkeypatch, script, words):
+    rec, first = one_decision(monkeypatch, FakeLLM(script=script))
+    assert_fell_back(rec, first, words)
 
 
 def test_json_mode_off_sends_no_response_format(monkeypatch):
@@ -325,7 +384,7 @@ def test_prompt_and_summary_hold_no_user_weakness_or_scenario(monkeypatch, tmp_p
     fake = FakeLLM()
     monkeypatch.setitem(runner.METHODS, "ai_coach", runner.ai_method(make_coach(fake)))
     runner.run_experiment(["ai_coach"], "leak-run", seeds=(2,), runs_dir=tmp_path)
-    extended.run_extended(["ai_coach"], "leak-run", seeds=(2,), runs_dir=tmp_path)
+    extended.run_extended(["ai_coach"], "leak-run-ext", seeds=(2,), runs_dir=tmp_path)
     assert len(fake.requests) >= 3 * 14 + 3 * 19
     for body in fake.requests:
         text = json.dumps(body, ensure_ascii=False)
@@ -385,14 +444,16 @@ def test_key_never_in_records_transcript_or_logs(monkeypatch, tmp_path, caplog, 
     fake = FakeLLM(policy=leaky_policy())
     coach = make_coach(fake)
     assert FAKE_KEY not in repr(coach.config) and FAKE_KEY not in j(coach.status())
-    monkeypatch.setitem(runner.METHODS, "ai_coach", runner.ai_method(coach))
+    monkeypatch.setitem(runner.METHODS, "ai_coach",
+                        runner.ai_method(coach, stop_on_unavailable=False))
     recs = runner.run_experiment(["ai_coach"], "keycheck", users=("A",), seeds=(1, 2),
                                  runs_dir=tmp_path)
     deciders = {r["decision"]["decider"] for r in recs if r["round"] > 1}
     assert deciders == {"ai", "fallback"}       # both paths ran
     assert all(h["authorization"] == f"Bearer {FAKE_KEY}" for h in fake.headers)
     files = list(tmp_path.iterdir())
-    assert {f.name for f in files} == {"keycheck.jsonl", "keycheck_ai_transcript.jsonl"}
+    assert {f.name for f in files} == {"keycheck.jsonl", "keycheck.meta.json",
+                                       "keycheck_ai_transcript.jsonl"}
     for f in files:
         text = f.read_text(encoding="utf-8")
         assert FAKE_KEY not in text and "sk-FAKE" not in text, f.name
@@ -509,3 +570,16 @@ def test_count_calls_matches_requests(monkeypatch, tmp_path):
     assert c["decisions"] == 2 * 14
     assert c["ai_calls"] == c["http_requests"] == len(fake.requests)
     assert c["ai_calls"] == c["decisions"] + c["tool_used"] and c["fallbacks"] == 0
+
+
+@pytest.mark.parametrize("script,words", [
+    ([429, 429, 429], "429"),
+    ([httpx.ReadTimeout("no answer")], "시간 초과"),
+])
+def test_server_falls_back_when_ai_unavailable(tmp_path, script, words):
+    """The web server never stops: an unavailable AI service falls back to the rule coach."""
+    p = Player(TestClient(ai_app(tmp_path, FakeLLM(script=script))))
+    p.play()
+    *_, res = p.play()
+    memo = res["coach_memo"]["decision"]
+    assert memo["decided_by"] == "fallback" and words in memo["fallback_reason"]
