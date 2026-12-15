@@ -13,7 +13,7 @@ random stream ("손님 그림"), so it says nothing about the customer type.
 from collections import Counter
 
 from . import rng as rngmod
-from .grading import CONDITION_QUESTIONS, mistake_conditions
+from .grading import CONDITION_QUESTIONS, UNRELATED_QUESTIONS, mistake_conditions
 from .inventory import BUDGET, CONDITIONS, load_shades, rules
 from .shelf import store_labels
 
@@ -196,6 +196,10 @@ FEEDBACK_TEXT = {
 }
 
 
+# SPEC 18.7: short names of the unrelated questions (4.2), same order as UNRELATED_QUESTIONS.
+UNRELATED_TOPICS = dict(zip(UNRELATED_QUESTIONS, ("브랜드 질문", "장소 질문", "제형 질문")))
+
+
 def _object_particle(word):
     """을 after a final consonant, else 를 (Hangul syllables only)."""
     last = word[-1]
@@ -208,13 +212,19 @@ def missed_text(condition):
     return f"{condition}{_object_particle(condition)} 묻지 않았어요"
 
 
-def question_feedback(questions, first_words_condition, asked_conditions, mistake_conditions):
+def question_feedback(questions, first_words_condition, asked_conditions, mistake_conditions,
+                      conditions=None):
     """SPEC 18.7: one line per question asked (in order), then one per hidden condition
     that was not asked. Built from the grading result: `asked_conditions` lists the
     condition of every condition question in order (unrelated questions are not in it),
     and the missed conditions are the mistakes (SPEC 9.2) that were neither told in the
     first words nor asked.
+
+    Each line also carries `topic` (the condition name, or the unrelated question's short
+    name) and `value`: what the player learned, the customer's value of that condition
+    (`conditions`, the round's customer) for found/repeat lines, else None.
     """
+    conditions = conditions or {}
     asked = iter(asked_conditions)
     items = []
     for q in questions:
@@ -225,13 +235,15 @@ def question_feedback(questions, first_words_condition, asked_conditions, mistak
             kind = FEEDBACK_REPEAT if cond == first_words_condition else FEEDBACK_FOUND
         else:
             cond, kind = None, FEEDBACK_UNRELATED
-        items.append({"question": q, "kind": kind, "condition": cond, "text": FEEDBACK_TEXT[kind]})
+        items.append({"question": q, "kind": kind, "condition": cond, "text": FEEDBACK_TEXT[kind],
+                      "topic": cond if cond is not None else UNRELATED_TOPICS[q],
+                      "value": conditions.get(cond) if cond is not None else None})
     if next(asked, None) is not None:
         raise ValueError("asked_conditions do not match the questions")
     for cond in mistake_conditions:
         if cond != first_words_condition and cond not in asked_conditions:
             items.append({"question": None, "kind": FEEDBACK_MISSED, "condition": cond,
-                          "text": missed_text(cond)})
+                          "text": missed_text(cond), "topic": cond, "value": None})
     return items
 
 

@@ -1,6 +1,8 @@
-// The round result as a short receipt. Every number comes from the server.
-// What the other result panels already show (asked conditions, mistakes, sales,
+// The round result as a short till receipt (SPEC 18.0). Every number comes from the
+// server. What the other result panels already show (asked conditions, mistakes, sales,
 // stars, the customer's hidden conditions) is left out here.
+// The receipt look is shape only: torn edges, a store header, dashed rules and
+// right-aligned figures; the content and line spacing are those of a plain list.
 import type { Card, Result } from '../api'
 
 function Shade({ card }: { card: Card }) {
@@ -19,10 +21,13 @@ export default function Receipt({ result, shelf }: { result: Result; shelf: Card
   const sc = result.score
   return (
     <section className="receipt" aria-label="결과 영수증">
-      <div className="receipt-head">
-        <span className="receipt-title">영수증</span>
-        <span className="receipt-sub">{st.day}일차 · 손님 {st.customer_no}/{st.customers_per_day} · {result.round}판</span>
-      </div>
+      <header className="receipt-head">
+        <div className="receipt-store">PERFECT MATCH</div>
+        <div className="receipt-sub num">
+          {st.day}일차 · 손님 {st.customer_no}/{st.customers_per_day} · {result.round}판
+        </div>
+      </header>
+      <div className="receipt-rule" aria-hidden="true" />
       <div className="receipt-line">
         <span>추천</span>
         <span>{picked ? <Shade card={picked} /> : result.recommended_shade_id}</span>
@@ -39,11 +44,14 @@ export default function Receipt({ result, shelf }: { result: Result; shelf: Card
         <span>어긴 조건</span>
         <span>{result.violated_conditions.join(', ') || '없음'}</span>
       </div>
-      <hr />
-      <div className="receipt-label">정답 립스틱</div>
-      <div className="receipt-correct">
-        {correct.map((c) => <Shade key={c.shade_id} card={c} />)}
+      <div className="receipt-rule" aria-hidden="true" />
+      <div className="receipt-line receipt-answer">
+        <span>정답 립스틱</span>
+        <span className="receipt-correct">
+          {correct.map((c) => <Shade key={c.shade_id} card={c} />)}
+        </span>
       </div>
+      <div className="receipt-thanks">감사합니다</div>
     </section>
   )
 }

@@ -60,6 +60,8 @@ export type QuestionFeedback = {
   kind: 'found' | 'repeat' | 'unrelated' | 'missed'
   condition: string | null
   text: string
+  topic: string            // condition name, or the unrelated question's short name
+  value: string | null     // what was learned (found / repeat), else null
 }
 
 // SPEC 18.8: which finished rounds the browser keeps after a restart (the server only plans).

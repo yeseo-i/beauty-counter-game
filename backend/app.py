@@ -441,7 +441,7 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
             # SPEC 18.7: one line per question, then the hidden conditions not asked.
             "question_feedback": presentation.question_feedback(
                 list(r.questions), r.customer.first_words_condition,
-                result.asked_conditions, result.mistake_conditions),
+                result.asked_conditions, result.mistake_conditions, r.customer.conditions),
             # SPEC 18: sales, stars, the customer's reaction. Not used by grading or coaches.
             "stage": presentation.round_stage(r.seed, r.round_no, body.shade_id,
                                               result.violated_conditions, result.score["total"]),

@@ -38,6 +38,58 @@ def pick_weakness(counts):
     return next(w for w in TIE_ORDER if counts[w] == best)
 
 
+# Words for the player-facing reason (SPEC 12.4). Display only: the decision is made above.
+CONDITION_NAME = {w: c for c, w in WEAKNESS_OF_CONDITION.items()}  # "budget" -> "예산"
+PRACTICE_CUSTOMER_WORDS = {
+    "budget": "가격에 민감한 손님",
+    "brightness": "밝기에 까다로운 손님",
+    "mood": "분위기를 중시하는 손님",
+    "tone": "자기 톤을 확실히 아는 손님",
+}
+
+
+def _points(x):
+    return f"{x:g}점" if x == int(x) else f"{x:.1f}점"
+
+
+def reason_text(mistake_rounds, counts, target, score_rounds, average, previous, difficulty,
+                step, last_score, hint):
+    """SPEC 12.4: the reason as plain Korean sentences, from the numbers decide() used.
+
+    It explains the decision; it never changes it.
+    """
+    if target == NONE:
+        where = "지난 판에서" if mistake_rounds == 1 else f"최근 {mistake_rounds}판 동안"
+        first = f"{where} 놓친 조건이 없어요. 이번 손님 유형은 무작위로 골랐어요."
+    else:
+        if mistake_rounds == 1:
+            where = "지난 판에서"
+        elif counts[target] == mistake_rounds:
+            where = f"최근 {mistake_rounds}판 모두"
+        else:
+            where = f"최근 {mistake_rounds}판 중 {counts[target]}판에서"
+        first = (f"{where} {CONDITION_NAME[target]} 조건을 놓쳤어요. "
+                 f"이번엔 {PRACTICE_CUSTOMER_WORDS[target]}을 보낼게요.")
+
+    score = (f"지난 판 점수가 {_points(average)}" if score_rounds == 1
+             else f"최근 {score_rounds}판 평균이 {_points(average)}")
+    if step > 0:
+        second = (f"{score}으로 높아서 난이도를 {difficulty}으로 올렸어요." if difficulty != previous
+                  else f"{score}으로 높지만 이미 가장 어려운 난이도라 그대로 두었어요.")
+    elif step < 0:
+        second = (f"{score}으로 낮아서 난이도를 {difficulty}으로 낮췄어요." if difficulty != previous
+                  else f"{score}으로 낮지만 이미 가장 쉬운 난이도라 그대로 두었어요.")
+    else:
+        second = f"{score}이라 난이도는 {difficulty} 그대로예요."
+
+    parts = [first, second]
+    if hint:
+        # With one past round the score sentence above is already about that round.
+        parts.append("힌트도 켰어요." if score_rounds == 1
+                     else f"지난 판이 {last_score}점으로 {HINT_BELOW}점에 못 미쳐서 힌트를 켰어요.")
+    return " ".join(parts)
+
+
 def decide(history, seed, next_round):
     """Decision for round `next_round` from the rounds before it."""
     if not history:
@@ -60,10 +112,8 @@ def decide(history, seed, next_round):
     last_score = history[-1]["score"]["total"]
     hint = last_score < HINT_BELOW
 
-    count_text = ", ".join(f"{w} {counts[w]}" for w in TIE_ORDER)
-    reason = (f"최근 {len(history[-RECENT_MISTAKE_ROUNDS:])}판 실수 {count_text} → {target}; "
-              f"최근 {len(recent)}판 평균 {average:.1f}점 → {difficulty}; "
-              f"직전 {last_score}점 → 힌트 {'있음' if hint else '없음'}")
+    reason = reason_text(len(history[-RECENT_MISTAKE_ROUNDS:]), counts, target,
+                         len(recent), average, previous, difficulty, step, last_score, hint)
     decision = {
         "customer_type": customer_type,
         "difficulty": difficulty,

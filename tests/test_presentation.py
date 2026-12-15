@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from backend.app import QUESTIONS, create_app
 from backend.game import presentation as pres
-from backend.game.grading import CONDITION_QUESTIONS
+from backend.game.grading import CONDITION_QUESTIONS, UNRELATED_QUESTIONS
 from backend.game.inventory import BUDGET, CONDITION_VALUES, CONDITIONS, load_shades
 from backend.game.shelf import store_labels
 from test_api import FORBIDDEN_KEYS, Player, all_keys, make_app
@@ -490,3 +490,31 @@ def test_restart_refuses_bad_input():
     assert c.post("/api/restart/plan", json={"scope": "week", "history": p.history}).status_code == 422
     assert c.post("/api/restart/plan", json={"scope": "day", "history": p.history[::-1]}).status_code == 422
     assert c.delete("/api/round/no-such-round").status_code == 404
+
+
+def test_feedback_topic_and_value():
+    """SPEC 18.7 (v1.14): what each line found out. Display only; kinds are unchanged."""
+    q = QUESTION_FOR
+    conds = {"톤": "웜", "밝기": "밝음", "분위기": "차분", "예산": "중가"}
+    items = pres.question_feedback([q["톤"], q["예산"], QUESTIONS[4]], "톤", ["톤", "예산"],
+                                   ["밝기", "분위기"], conds)
+    assert [(i["kind"], i["topic"], i["value"]) for i in items] == [
+        ("repeat", "톤", "웜"),
+        ("found", "예산", "중가"),
+        ("unrelated", pres.UNRELATED_TOPICS[QUESTIONS[4]], None),
+        ("missed", "밝기", None),
+        ("missed", "분위기", None),
+    ]
+    assert set(pres.UNRELATED_TOPICS) == set(UNRELATED_QUESTIONS)
+    assert all(t.endswith("질문") for t in pres.UNRELATED_TOPICS.values())
+
+
+def test_feedback_value_in_result_is_customer_value():
+    c = TestClient(make_app())
+    p = Player(c)
+    _, h, asked, _, _, res = p.play(questions=QUESTIONS[0:3], pick="correct")
+    for item in res["question_feedback"]:
+        if item["kind"] in ("found", "repeat"):
+            assert item["value"] == res["customer"]["conditions"][item["condition"]]
+        else:
+            assert item["value"] is None

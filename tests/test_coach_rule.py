@@ -190,3 +190,74 @@ def test_random_method():
             rng.choice(TYPES), rng.choice(["쉬움", "보통", "어려움"]), rng.choice([True, False]))
         seen.add((d["difficulty"], d["level_up"]))
     assert ("어려움", True) in seen and ("쉬움", False) in seen and ("보통", False) in seen
+
+
+# --- SPEC 12.4 reason sentences: the decisions do not change -----------------------
+
+import json
+import re
+from pathlib import Path
+
+from backend.game.coach import MAX_REASON_LENGTH, WEAKNESSES
+
+DECISIONS_V1_13 = Path(__file__).with_name("rule_coach_decisions_v1_13.json")
+
+
+def rule_sessions():
+    """Every rule-coach session of the comparison (SPEC 13) and extended (SPEC 17) experiments."""
+    from experiments import extended, runner
+    for u in runner.USERS:
+        for seed in runner.SEEDS:
+            yield f"{u}/{seed}", runner.run_session("rule_coach", u, seed, "test")
+    for sc in extended.SCENARIOS:
+        for seed in extended.SEEDS:
+            yield f"{sc}/{seed}", extended.run_scenario("rule_coach", sc, seed, "test")
+
+
+def test_decisions_same_as_before_reason_rewrite():
+    """Snapshot taken with the v1.13 rule coach (before the reason rewrite), experiment seeds."""
+    before = json.loads(DECISIONS_V1_13.read_text(encoding="utf-8"))["sessions"]
+    now = {}
+    for key, records in rule_sessions():
+        now[key] = [[r["round"], r["settings"]["customer_type"], r["settings"]["difficulty"],
+                     r["settings"]["hint"], r["settings"]["level_up"],
+                     r["decision"]["target_weakness"]]
+                    for r in records if r["round"] > 1]
+    assert sum(len(v) for v in before.values()) == 990
+    assert now == before
+
+
+def test_reason_is_plain_korean():
+    english = re.compile(r"[A-Za-z]")
+    for _, records in rule_sessions():
+        for r in records[1:]:
+            reason = r["decision"]["reason"]
+            assert 0 < len(reason) <= MAX_REASON_LENGTH
+            assert not english.search(reason), reason
+            assert "→" not in reason and ";" not in reason, reason
+            assert not any(w in reason for w in WEAKNESSES), reason
+
+
+@pytest.mark.parametrize("hist,words", [
+    # one round, 밝기 hidden and not asked, 40 points: lower + hint
+    ([h(1, 40, asked=("분위기", "예산"))],
+     ["지난 판에서 밝기 조건을 놓쳤어요.", "밝기에 까다로운 손님", "쉬움으로 낮췄어요. 힌트도 켰어요."]),
+    # three good rounds, no mistakes
+    ([h(1, 90), h(2, 80), h(3, 100)],
+     ["최근 3판 동안 놓친 조건이 없어요.", "무작위", "평균이 90점으로 높아서 난이도를 어려움으로 올렸어요."]),
+    # already hard, high score
+    ([h(1, 90, difficulty="어려움")], ["이미 가장 어려운 난이도라 그대로"]),
+    # already easy, low score
+    ([h(1, 30, difficulty="쉬움", violated=("예산",))],
+     ["예산 조건", "가격에 민감한 손님", "이미 가장 쉬운 난이도라 그대로", "힌트도 켰어요."]),
+    # two rounds, last one low: the hint sentence names the last round
+    ([h(1, 100), h(2, 40)], ["평균이 70점이라", "지난 판이 40점으로 50점에 못 미쳐서 힌트를 켰어요."]),
+    # middle average, keep
+    ([h(1, 60), h(2, 70, violated=("톤",), first="밝기", asked=("톤", "분위기", "예산"))],
+     ["최근 2판 중 1판에서 톤 조건을 놓쳤어요.", "평균이 65점이라 난이도는 보통 그대로예요."]),
+])
+def test_reason_sentences(hist, words):
+    d = coach_rule.decide(hist, 1, len(hist) + 1)
+    for w in words:
+        assert w in d["reason"], (w, d["reason"])
+    assert ("힌트" in d["reason"]) == d["hint"]
