@@ -514,6 +514,148 @@ button:disabled { cursor: default; }
 .history th, .history td { border: 1px solid var(--line); padding: 4px 6px; text-align: left; vertical-align: top; }
 .credits { margin-top: 18px; font-size: 11.5px; color: var(--ink-soft); }
 
+/* --- start screen (pixel art; its own colours, the game background is separate) -------- */
+
+.start {
+  --px-ink: #6e3b35;
+  --px-edge: #8f4c45;
+  --px-cream: #fff8ef;
+  --px-peach: #f2a48e;
+  --px-rose: #b5685e;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: #f6e3d3;
+  color: var(--px-ink);
+  font-family: 'Galmuri11', 'Pretendard Variable', Pretendard, system-ui, sans-serif;
+}
+/* The whole scene, centred; as large as the window allows at 192 x 160. */
+.start-scene {
+  position: relative;
+  width: min(100%, 1120px, calc((100vh - 40px) * 1.2));
+  container-type: inline-size;
+  box-shadow: 0 -6px 0 0 var(--px-edge), 0 6px 0 0 var(--px-edge),
+    -6px 0 0 0 var(--px-edge), 6px 0 0 0 var(--px-edge);
+  background: #fdf0d2;
+}
+.pixel-shop { width: 100%; height: auto; display: block; image-rendering: pixelated; }
+/* Over the sign board (x42-150, y4-32 of the 192 x 160 grid). */
+.start-sign {
+  position: absolute;
+  left: 22.92%;
+  top: 3.75%;
+  width: 54.17%;
+  height: 15%;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6cqw;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+.start-sign h1 {
+  margin: 0;
+  font-family: 'Galmuri11', sans-serif;
+  font-weight: 700;
+  font-size: 4.8cqw;
+  letter-spacing: 0.02em;
+  color: #fff3e3;
+  text-shadow: 0.35cqw 0.35cqw 0 var(--px-edge);
+}
+.start-sub {
+  margin: 0;
+  font-family: 'Galmuri11', sans-serif;
+  font-size: 2.2cqw;
+  color: #fff3e3;
+  letter-spacing: 0.08em;
+}
+
+/* On the sidewalk in front of the door (from y98 of the grid down). */
+.start-front {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 61.5%;
+  bottom: 2.5%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+}
+/* Solid strips (not see-through) so text stays readable over the picture. */
+.px-band {
+  margin: 0;
+  background: var(--px-cream);
+  box-shadow: 0 -3px 0 0 var(--px-edge), 0 3px 0 0 var(--px-edge),
+    -3px 0 0 0 var(--px-edge), 3px 0 0 0 var(--px-edge);
+}
+.start-intro {
+  padding: 0.7cqw 1.8cqw;
+  font-size: 1.85cqw;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.start-buttons { display: flex; flex-direction: column; gap: 1.5cqw; width: 36cqw; }
+.start-how {
+  display: flex;
+  align-items: center;
+  gap: 1.8cqw;
+  padding: 0.6cqw 1.6cqw;
+}
+.start-h { margin: 0; font-size: 1.6cqw; font-weight: 700; color: var(--px-rose); white-space: nowrap; }
+.start-steps { list-style: none; margin: 0; padding: 0; display: flex; gap: 1.8cqw; }
+.start-steps li { display: flex; align-items: center; gap: 0.8cqw; font-size: 1.75cqw; white-space: nowrap; }
+.px-num {
+  width: 2.6cqw;
+  height: 2.6cqw;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--px-peach);
+  color: #fff;
+  font-weight: 700;
+  font-size: 1.5cqw;
+  box-shadow: 0 -2px 0 0 var(--px-edge), 0 2px 0 0 var(--px-edge),
+    -2px 0 0 0 var(--px-edge), 2px 0 0 0 var(--px-edge);
+}
+.px-btn {
+  font-family: 'Galmuri11', sans-serif;
+  font-weight: 700;
+  font-size: 2.3cqw;
+  color: var(--px-ink);
+  --px-face: #fff3e3;
+  --px-bevel: #f1d3c2;
+  background: linear-gradient(to top, var(--px-bevel) 4px, var(--px-face) 4px);
+  border: 0;
+  padding: 1cqw 1.6cqw 1.2cqw;
+  min-height: 6.8cqw;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4cqw;
+  line-height: 1.1;
+  box-shadow: 0 -4px 0 0 var(--px-edge), 0 4px 0 0 var(--px-edge),
+    -4px 0 0 0 var(--px-edge), 4px 0 0 0 var(--px-edge);
+}
+.px-btn:hover:not(:disabled) { --px-face: #ffe9d4; }
+.px-btn-main { --px-face: var(--px-rose); --px-bevel: #9a5249; color: #fff; }
+.px-btn-main:hover:not(:disabled) { --px-face: #a75d53; }
+/* Disabled: a solid muted face (not see-through, so the sidewalk does not show through). */
+.px-btn:disabled { --px-face: #efe2d6; --px-bevel: #e2d2c4; color: #b39d92; cursor: default; }
+.px-btn-sub { font-size: 1.45cqw; font-weight: 400; }
+.start-error {
+  position: fixed;
+  left: 40px;
+  bottom: 12px;
+  margin: 0;
+  padding: 6px 12px;
+  background: #fff;
+  border: 1px solid var(--bad);
+  color: var(--bad);
+}
+
 /* --- the customer's reaction: the only motion on the page ------------------------ */
 
 @keyframes pop-in {

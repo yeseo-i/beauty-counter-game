@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from './api'
 import type { Config, DaySummary, PlayRecord, RestartPlan, RestartScope, Result, Round } from './api'
-import { currentRoundId, loadRecords, playerId, saveRecords, setCurrentRoundId } from './storage'
+import {
+  currentRoundId, loadRecords, playerId, rememberScreen, saveRecords, setCurrentRoundId, wasInGame,
+} from './storage'
 import Background from './components/Background'
 import ConfirmDialog from './components/ConfirmDialog'
 import Customer from './components/Customer'
@@ -9,15 +11,19 @@ import DayClose from './components/DayClose'
 import { FoldedNote } from './components/ManagerNote'
 import ResultView from './components/ResultView'
 import Shelf from './components/Shelf'
+import StartScreen from './components/StartScreen'
 import Tester from './components/Tester'
 import TopBar from './components/TopBar'
 import { deciderName } from './components/labels'
 
 const LOST_MESSAGE = '판이 끊겼어요. 새 판을 시작해 주세요'
 
-// play: a customer at the counter (or the empty counter); result: the screen after a
-// recommendation; closing: the end-of-day settlement.
-type View = 'play' | 'result' | 'closing'
+// start: the start screen; play: a customer at the counter (or the empty counter);
+// result: the screen after a recommendation; closing: the end-of-day settlement.
+type View = 'start' | 'play' | 'result' | 'closing'
+
+// Who asked for a restart: the start screen's "처음부터 하기" or the top bar.
+type PendingRestart = { plan: RestartPlan; from: 'start' | 'topbar' }
 
 function coachNote(config: Config | null) {
   if (config === null) return ''
@@ -35,10 +41,11 @@ function restartLines(plan: RestartPlan, openRound: boolean): string[] {
   const removed = plan.removed_rounds
   if (plan.scope === 'all') {
     lines.push(removed.length
-      ? `이 브라우저의 기록 ${removed.length}판(${span(removed)})을 모두 지웁니다. 마감해 확정된 날의 기록도 지워집니다.`
+      ? `이 브라우저의 기록 ${removed.length}판(${span(removed)})을 모두 지웁니다.`
+        + (removed.length >= 10 ? ' 마감해 확정된 날의 기록도 지워집니다.' : '')
       : '지울 기록이 없습니다.')
     if (openRound) lines.push('지금 응대 중인 손님도 지웁니다.')
-    lines.push('지운 기록은 되돌릴 수 없어요. 1일차 1번 손님부터 다시 시작합니다.')
+    lines.push('지운 기록은 되돌릴 수 없어요. 시작 화면으로 돌아갑니다.')
     return lines
   }
   lines.push(removed.length
@@ -49,6 +56,18 @@ function restartLines(plan: RestartPlan, openRound: boolean): string[] {
     ? `마감해 확정된 ${plan.confirmed_days === 1 ? '1일차' : `1~${plan.confirmed_days}일차`} 기록(${plan.kept_rounds.length}판)은 그대로 남고, 점장은 그 기록만 보고 손님을 보냅니다.`
     : '아직 마감해 확정된 날은 없습니다.')
   lines.push(`${plan.restart_day}일차 1번 손님부터 다시 시작합니다.`)
+  return lines
+}
+
+function freshStartLines(plan: RestartPlan, openRound: boolean): string[] {
+  const removed = plan.removed_rounds
+  const lines = ['지금까지 기록이 모두 지워져요.']
+  if (removed.length) {
+    lines.push(`지워지는 기록: ${removed.length}판(${span(removed)})`
+      + (removed.length >= 10 ? ', 마감해 확정된 날 포함.' : '.'))
+  }
+  if (openRound) lines.push('지금 응대 중인 손님도 지워집니다.')
+  lines.push('1일차 1번 손님부터 시작합니다.')
   return lines
 }
 
@@ -69,8 +88,9 @@ export default function App() {
   const [result, setResult] = useState<Result | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [summary, setSummary] = useState<DaySummary | null>(null)
-  const [view, setView] = useState<View>('play')
-  const [pendingRestart, setPendingRestart] = useState<RestartPlan | null>(null)
+  // A reload inside the game stays in the game (SPEC 18.8); a new visit opens the start screen.
+  const [view, setView] = useState<View>(() => (wasInGame() ? 'play' : 'start'))
+  const [pendingRestart, setPendingRestart] = useState<PendingRestart | null>(null)
   const [lost, setLost] = useState(false)
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -98,9 +118,13 @@ export default function App() {
     setRound(null)
     setResult(null)
     setSelected(null)
-    setView('play')
+    setView((v) => (v === 'start' ? v : 'play'))
     setLost(true)
   }
+
+  useEffect(() => {
+    rememberScreen(view === 'start' ? 'start' : 'game')
+  }, [view])
 
   useEffect(() => {
     const loaded = loadRecords()
@@ -125,7 +149,7 @@ export default function App() {
         }
         const s = await api.daySummary(recs, open?.day.day)
         setSummary(s)
-        if (open === null && s.closed) setView('closing')
+        if (open === null && s.closed) setView((v) => (v === 'start' ? v : 'closing'))
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
       } finally {
@@ -168,31 +192,67 @@ export default function App() {
     })
 
   // Restart (SPEC 18.8): ask the server which rounds stay, show it, act only on confirm.
-  const askRestart = (scope: RestartScope) =>
+  const askRestart = (scope: RestartScope, from: 'start' | 'topbar' = 'topbar') =>
     run(async () => {
-      setPendingRestart(await api.restartPlan(scope, records))
+      setPendingRestart({ plan: await api.restartPlan(scope, records), from })
     })
+
+  // Keep only the listed rounds and drop the open round on the server.
+  async function keepOnly(plan: RestartPlan): Promise<PlayRecord[]> {
+    const keep = new Set(plan.kept_rounds)
+    const kept = records.filter((r) => keep.has(r.round))
+    saveRecords(kept)
+    setRecords(kept)
+    const openId = currentRoundId()
+    setCurrentRoundId(null)
+    if (openId) {
+      try {
+        await api.abandon(openId)
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 404)) throw e  // already gone: fine
+      }
+    }
+    setRound(null)
+    setResult(null)
+    setSelected(null)
+    setLost(false)
+    return kept
+  }
 
   const confirmRestart = () =>
     run(async () => {
       if (!pendingRestart) return
-      const keep = new Set(pendingRestart.kept_rounds)
-      const kept = records.filter((r) => keep.has(r.round))
-      saveRecords(kept)
-      setRecords(kept)
-      const openId = currentRoundId()
-      setCurrentRoundId(null)
-      if (openId) {
-        try {
-          await api.abandon(openId)
-        } catch (e) {
-          if (!(e instanceof ApiError && e.status === 404)) throw e  // already gone: fine
-        }
-      }
-      setRound(null)
+      const { plan, from } = pendingRestart
+      const kept = await keepOnly(plan)
       setPendingRestart(null)
-      await begin(kept)
+      if (plan.scope === 'all' && from === 'topbar') {
+        // "처음부터 다시하기" in the game: everything goes, back to the start screen.
+        setSummary(await api.daySummary(kept))
+        setView('start')
+      } else {
+        await begin(kept)  // today again, or "처음부터 하기" on the start screen
+      }
     })
+
+  // Start screen buttons.
+  const hasProgress = records.length > 0 || currentRoundId() !== null
+  const startFresh = () => {
+    if (hasProgress) askRestart('all', 'start')
+    else run(() => begin([]))
+  }
+  const continueGame = () =>
+    run(async () => {
+      if (round && currentRoundId() === round.round_id) setView('play')  // the open customer
+      else if (summary?.closed) setView('closing')                        // a closed day
+      else await begin(records)                                           // the next customer
+    })
+  let continueLabel: string | null = null
+  if (round && currentRoundId() === round.round_id) {
+    continueLabel = `${round.day.day}일차 ${round.day.customer_no}번째 손님`
+  } else if (summary && records.length > 0) {
+    const f = summary.following_round
+    continueLabel = summary.closed ? `${summary.day}일차 마감 정산부터` : `${f.day}일차 ${f.customer_no}번째 손님`
+  }
 
   const openRound = round !== null && view === 'play'
   const askedQuestions = new Set(round?.asked.map((a) => a.question) ?? [])
@@ -213,6 +273,33 @@ export default function App() {
     ? round.asked[round.asked.length - 1].answer
     : round?.first_words
 
+  const dialog = pendingRestart && (
+    <ConfirmDialog
+      title={pendingRestart.from === 'start' ? '처음부터 하기'
+        : pendingRestart.plan.scope === 'all' ? '처음부터 다시하기' : '오늘 다시하기'}
+      lines={pendingRestart.from === 'start'
+        ? freshStartLines(pendingRestart.plan, currentRoundId() !== null)
+        : restartLines(pendingRestart.plan, currentRoundId() !== null)}
+      confirmLabel={pendingRestart.from === 'start' ? '지우고 1일차부터'
+        : pendingRestart.plan.scope === 'all' ? '모두 지우기' : `${pendingRestart.plan.restart_day}일차 다시 시작`}
+      danger={pendingRestart.plan.scope === 'all'}
+      busy={busy}
+      onConfirm={confirmRestart}
+      onCancel={() => setPendingRestart(null)}
+    />
+  )
+
+  if (view === 'start') {
+    return (
+      <>
+        <StartScreen canContinue={ready && hasProgress} continueLabel={continueLabel}
+          busy={busy || !ready} onFresh={startFresh} onContinue={continueGame} />
+        {error && <p className="start-error">오류: {error}</p>}
+        {dialog}
+      </>
+    )
+  }
+
   return (
     <>
       <Background />
@@ -226,6 +313,7 @@ export default function App() {
           coachNote={coachNote(config)}
           onRestartDay={() => askRestart('day')}
           onRestartAll={() => askRestart('all')}
+          onStartScreen={() => setView('start')}
           restartDisabled={busy || !ready}
         />
         {config?.ai && !config.ai.ready && <p className="banner error">{config.ai.note}</p>}
@@ -342,17 +430,7 @@ export default function App() {
         )}
       </div>
 
-      {pendingRestart && (
-        <ConfirmDialog
-          title={pendingRestart.scope === 'all' ? '처음부터 다시하기' : '오늘 다시하기'}
-          lines={restartLines(pendingRestart, currentRoundId() !== null)}
-          confirmLabel={pendingRestart.scope === 'all' ? '모두 지우고 1일차부터' : `${pendingRestart.restart_day}일차 다시 시작`}
-          danger={pendingRestart.scope === 'all'}
-          busy={busy}
-          onConfirm={confirmRestart}
-          onCancel={() => setPendingRestart(null)}
-        />
-      )}
+      {dialog}
     </>
   )
 }

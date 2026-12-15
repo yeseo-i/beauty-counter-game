@@ -51,3 +51,15 @@ export function setCurrentRoundId(id: string | null) {
   if (id === null) localStorage.removeItem(KEY_CURRENT)
   else localStorage.setItem(KEY_CURRENT, id)
 }
+
+// Which screen this tab was on: a reload goes back to the game, a new visit (new tab)
+// starts at the start screen. sessionStorage lives as long as the tab.
+const KEY_SCREEN = 'beautyCounter.screen'
+
+export function wasInGame(): boolean {
+  return sessionStorage.getItem(KEY_SCREEN) === 'game'
+}
+
+export function rememberScreen(screen: 'start' | 'game') {
+  sessionStorage.setItem(KEY_SCREEN, screen)
+}

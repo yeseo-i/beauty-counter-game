@@ -289,7 +289,7 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
     open_rounds = {}          # round id -> OpenRound, oldest first
     lock = threading.Lock()   # requests run in a thread pool
 
-    app = FastAPI(title="Beauty Counter Game")
+    app = FastAPI(title="Perfect Match")
     app.state.coach_method = method_name
     app.state.ai_coach = ai
     app.state.plays_file = plays_file

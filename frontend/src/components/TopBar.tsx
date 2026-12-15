@@ -1,7 +1,7 @@
 import Stars from './Stars'
 
 export default function TopBar({ dayLabel, sales, satisfaction, maxStars, difficulty, coachNote,
-  onRestartDay, onRestartAll, restartDisabled }: {
+  onRestartDay, onRestartAll, onStartScreen, restartDisabled }: {
   dayLabel: string
   sales: number | null
   satisfaction: number | null
@@ -10,12 +10,13 @@ export default function TopBar({ dayLabel, sales, satisfaction, maxStars, diffic
   coachNote: string
   onRestartDay: () => void
   onRestartAll: () => void
+  onStartScreen: () => void
   restartDisabled: boolean
 }) {
   return (
     <header className="topbar">
       <div className="topbar-store">
-        <span className="store-name">뷰티 카운터</span>
+        <span className="store-name">Perfect Match</span>
         <span className="store-day">{dayLabel}</span>
       </div>
       <dl className="topbar-stats">
@@ -46,6 +47,9 @@ export default function TopBar({ dayLabel, sales, satisfaction, maxStars, diffic
           </button>
           <button type="button" className="btn-link" onClick={onRestartAll} disabled={restartDisabled}>
             처음부터 다시하기
+          </button>
+          <button type="button" className="btn-link" onClick={onStartScreen} disabled={restartDisabled}>
+            시작 화면
           </button>
         </div>
       </div>
