@@ -16,7 +16,13 @@ ANSWER = "손님 대답 표현 고르기"
 RULE_COACH_TYPE = "단순 코치가 실수가 없을 때 손님 유형 고르기"
 RANDOM_METHOD = "무작위 방식의 선택"
 
-PURPOSES = (CUSTOMER, SHELF, VIRTUAL_USER, ANSWER, RULE_COACH_TYPE, RANDOM_METHOD)
+# SPEC 18 (screen presentation only; never used by grading or a coach). New purpose
+# names give new streams, so every stream above is unchanged.
+CUSTOMER_LOOK = "손님 그림"
+REACTION_LINE = "손님 반응 대사"
+
+PURPOSES = (CUSTOMER, SHELF, VIRTUAL_USER, ANSWER, RULE_COACH_TYPE, RANDOM_METHOD,
+            CUSTOMER_LOOK, REACTION_LINE)
 
 
 class UnknownPurposeError(ValueError):

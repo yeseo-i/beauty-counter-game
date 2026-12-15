@@ -78,8 +78,17 @@ def test_real_build_is_served(tmp_path):
     r = c.get("/")
     assert r.status_code == 200
     assert r.text == (DEFAULT_STATIC_DIR / "index.html").read_text(encoding="utf-8")
-    assets = sorted(p.name for p in (DEFAULT_STATIC_DIR / "assets").iterdir())
-    assert any(a.endswith(".js") for a in assets) and any(a.endswith(".css") for a in assets)
-    for a in assets:
+    assets = sorted(p.name for p in (DEFAULT_STATIC_DIR / "assets").iterdir() if p.is_file())
+    code = [a for a in assets if a.endswith((".js", ".css"))]
+    assert any(a.endswith(".js") for a in code) and any(a.endswith(".css") for a in code)
+    for a in code:  # the page links every built script and stylesheet
         assert f"/assets/{a}" in r.text
         assert c.get(f"/assets/{a}").status_code == 200
+    # Everything else (fonts linked from the CSS, the Kenney pictures under
+    # assets/kenney/, licence files) is served too.
+    others = [p for p in DEFAULT_STATIC_DIR.rglob("*")
+              if p.is_file() and p.name != "index.html" and p.name not in code]
+    assert any(p.suffix == ".woff2" for p in others) and any(p.suffix == ".png" for p in others)
+    for p in others:
+        url = "/" + p.relative_to(DEFAULT_STATIC_DIR).as_posix()
+        assert c.get(url).status_code == 200, url

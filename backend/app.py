@@ -41,17 +41,19 @@ from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from .game import coach_ai, coach_rule
+from .game import coach_ai, coach_rule, presentation
 from .game.coach import (
     CUSTOMER_TYPE_OPTIONS,
     DECIDER_AI,
     DECIDER_FALLBACK,
     DECIDER_RULE,
+    DECIDER_RANDOM,
     DECIDER_START,
     DIFFICULTY_OPTIONS,
     NONE,
     START_DIFFICULTY,
     START_REASON,
+    WEAKNESSES,
     coach_view,
     validate_decision,
 )
@@ -83,6 +85,7 @@ SEED_LIMIT = 2 ** 31
 MAX_OPEN_ROUNDS = 1000      # open rounds kept in memory; the oldest is dropped beyond this
 MAX_HISTORY_ROUNDS = 1000   # finished rounds a browser may send with a new-round request
 ROUND_NOT_FOUND = "round not found"  # the screen shows "판이 끊겼어요..." for this 404
+DECIDERS = (DECIDER_START, DECIDER_AI, DECIDER_RULE, DECIDER_FALLBACK, DECIDER_RANDOM)  # SPEC 14.1
 
 
 def hint_sentence(customer_type):
@@ -156,6 +159,30 @@ class NewRoundBody(BaseModel):
     history: list[PastRound] = Field(default_factory=list, max_length=MAX_HISTORY_ROUNDS)
 
 
+class DayDecision(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+    decider: Literal[DECIDERS]
+    target_weakness: Literal[WEAKNESSES]
+    reason: str
+    ai_trace: dict | None = None
+
+
+class DayRound(PastRound):
+    """A finished round for the end-of-day summary (SPEC 18.6): the coach-view fields
+    plus the decision that set it (shown in the summary, as in each round's result)."""
+    decision: DayDecision
+
+
+class DaySummaryBody(BaseModel):
+    history: list[DayRound] = Field(default_factory=list, max_length=MAX_HISTORY_ROUNDS)
+    day: int | None = Field(default=None, ge=1)
+
+
+class RestartBody(BaseModel):
+    scope: Literal[presentation.RESTART_DAY, presentation.RESTART_ALL]
+    history: list[PastRound] = Field(default_factory=list, max_length=MAX_HISTORY_ROUNDS)
+
+
 class AskBody(BaseModel):
     question: str
 
@@ -210,6 +237,10 @@ def public_round(r):
         "shelf": shelf_cards(r.shelf.shade_ids),
         "difficulty": r.settings["difficulty"],
         "hint_on": r.settings["hint"],
+        # SPEC 18 (presentation only): where this customer falls in the day, and the
+        # customer's picture, drawn from (seed, round) only, never from the customer type.
+        "day": presentation.day_position(r.round_no),
+        "look": presentation.customer_look(r.seed, r.round_no),
     }
 
 
@@ -312,12 +343,15 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
             return {"coach_method": method_name}
         return {"coach_method": method_name, "ai": ai.status()}
 
-    @app.post("/api/round/new")
-    def new_round(body: NewRoundBody):
-        history = [h.model_dump() for h in body.history]
+    def check_rounds_in_order(history):
         rounds = [h["round"] for h in history]
         if rounds != list(range(1, len(rounds) + 1)):
             raise HTTPException(422, "history rounds must be 1, 2, 3, ... in order")
+
+    @app.post("/api/round/new")
+    def new_round(body: NewRoundBody):
+        history = [h.model_dump() for h in body.history]
+        check_rounds_in_order(history)
         round_no = len(history) + 1
         seed = make_seed()
         decision, decider, ai_original, invalid, ai_trace = decide(history, seed, round_no)
@@ -404,9 +438,53 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
                          "first_words_condition": r.customer.first_words_condition},
             # Coach memo: why this round was set this way (the decision just played).
             "coach_memo": coach_memo(r),
+            # SPEC 18.7: one line per question, then the hidden conditions not asked.
+            "question_feedback": presentation.question_feedback(
+                list(r.questions), r.customer.first_words_condition,
+                result.asked_conditions, result.mistake_conditions),
+            # SPEC 18: sales, stars, the customer's reaction. Not used by grading or coaches.
+            "stage": presentation.round_stage(r.seed, r.round_no, body.shade_id,
+                                              result.violated_conditions, result.score["total"]),
             # SPEC 14.1 record; the browser keeps it and sends it back with the next new round.
             "record": record,
         }
+
+    @app.delete("/api/round/{round_id}", status_code=204)
+    def abandon_round(round_id: str):
+        """Drop an open round without grading it (restart, SPEC 18.8). Nothing is recorded."""
+        with lock:
+            get_open(round_id)
+            open_rounds.pop(round_id)
+
+    @app.post("/api/restart/plan")
+    def restart_plan(body: RestartBody):
+        """SPEC 18.8: which finished rounds the browser keeps after a restart.
+
+        Changes nothing: the browser asks, shows what will be removed, and only after the
+        player confirms does it keep the listed rounds and drop its open round.
+        """
+        history = [h.model_dump() for h in body.history]
+        check_rounds_in_order(history)
+        return presentation.restart_plan(history, body.scope)
+
+    @app.post("/api/day/summary")
+    def day_summary(body: DaySummaryBody):
+        """SPEC 18.6: a day's numbers from the browser's finished rounds (code only)."""
+        history = [h.model_dump() for h in body.history]
+        check_rounds_in_order(history)
+        shades = load_shades()
+        for h in history:
+            shade = shades.get(h["recommended_shade_id"])
+            if shade is None or shade["price_tier"] is None:  # never on a shelf (SPEC 6.1)
+                raise HTTPException(422, f"unknown shade in round {h['round']}")
+            if not 0 <= h["score"]["total"] <= 100:
+                raise HTTPException(422, f"score total out of range in round {h['round']}")
+            if h["is_correct"] != (not h["violated_conditions"]):  # SPEC 8.3, 18.3
+                raise HTTPException(422, f"is_correct and violated conditions disagree in round {h['round']}")
+        last_day = presentation.day_of(len(history) + 1)[0]
+        if body.day is not None and body.day > last_day:
+            raise HTTPException(422, f"day {body.day} has not started")
+        return presentation.day_summary(history, body.day)
 
     # Any other /api path is a JSON 404 from the API, never a file from the screen.
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"],

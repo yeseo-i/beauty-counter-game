@@ -31,6 +31,80 @@ export type Card = {
 
 export type QA = { question: string; answer: string }
 
+// SPEC 18 (presentation only). Computed by the server; the screen only shows it.
+export type DayPosition = { day: number; customer_no: number; customers_per_day: number }
+
+// Picture part names (files under public/assets/kenney/modular-characters).
+// Drawn from (seed, round) only, never from the customer type (SPEC 18.5).
+export type Look = {
+  skin: string
+  hair_color: string
+  hair_style: string
+  eyes: string
+  shirt: string
+}
+
+export type Mood = 'delighted' | 'pleased' | 'unsure' | 'disappointed'
+
+export type Stage = DayPosition & {
+  closes_day: boolean
+  stars: number
+  max_stars: number
+  sales_units: number
+  reaction: { mood: Mood; line: string }
+}
+
+// SPEC 18.7: one line per question asked, then one per hidden condition not asked.
+export type QuestionFeedback = {
+  question: string | null
+  kind: 'found' | 'repeat' | 'unrelated' | 'missed'
+  condition: string | null
+  text: string
+}
+
+// SPEC 18.8: which finished rounds the browser keeps after a restart (the server only plans).
+export type RestartScope = 'day' | 'all'
+export type RestartPlan = {
+  scope: RestartScope
+  kept_rounds: number[]
+  removed_rounds: number[]
+  confirmed_days: number
+  restart_day: number
+  following_round: { round: number; day: number; customer_no: number }
+}
+
+export type DayRound = {
+  round: number
+  customer_no: number
+  total: number
+  stars: number
+  sales_units: number
+  is_correct: boolean
+  mistake_conditions: string[]
+  customer_type: string
+  difficulty: string
+  decided_by: string
+  target_weakness: string
+  reason: string
+  fallback_reason: string | null
+}
+
+export type DaySummary = {
+  day: number
+  customers_per_day: number
+  customers_done: number
+  closed: boolean
+  sales_units: number
+  stars_total: number
+  max_stars: number
+  satisfaction_avg: number | null
+  score_avg: number | null
+  correct_count: number
+  frequent_mistakes: { condition: string; count: number }[]
+  rounds: DayRound[]
+  following_round: { round: number; day: number; customer_no: number }
+}
+
 // While a round is open the server sends only difficulty and the hint (SPEC 14.3).
 export type Round = {
   round_id: string
@@ -43,6 +117,8 @@ export type Round = {
   max_questions: number
   asked: QA[]
   shelf: Card[]
+  day: DayPosition
+  look: Look
 }
 
 export type CoachMemo = { round: number; settings: Settings; decision: Decision }
@@ -74,6 +150,8 @@ export type Result = {
   correct_shade_ids: string[]
   customer: { type: string; conditions: Record<string, string>; first_words_condition: string }
   coach_memo: CoachMemo  // why this round was set this way (shown after the result)
+  stage: Stage           // SPEC 18: sales, stars, the customer's reaction
+  question_feedback: QuestionFeedback[]
   record: PlayRecord
 }
 
@@ -111,4 +189,9 @@ export const api = {
       'POST', `/api/round/${enc(id)}/ask`, { question }),
   recommend: (id: string, shade_id: string) =>
     call<Result>('POST', `/api/round/${enc(id)}/recommend`, { shade_id }),
+  abandon: (id: string) => call<null>('DELETE', `/api/round/${enc(id)}`),
+  restartPlan: (scope: RestartScope, history: PlayRecord[]) =>
+    call<RestartPlan>('POST', '/api/restart/plan', { scope, history }),
+  daySummary: (history: PlayRecord[], day?: number) =>
+    call<DaySummary>('POST', '/api/day/summary', day === undefined ? { history } : { history, day }),
 }

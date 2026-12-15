@@ -37,7 +37,10 @@ FORBIDDEN_KEYS = {"conditions", "first_words_condition", "correct_shade_ids", "c
                   "decision", "settings", "level_up", "next", "coach_memo"}
 # SPEC 14.3: everything the browser gets while a round is open.
 OPEN_ROUND_KEYS = {"round_id", "round", "first_words", "hint", "questions", "max_questions",
-                   "asked", "shelf", "difficulty", "hint_on"}
+                   "asked", "shelf", "difficulty", "hint_on",
+                   # SPEC 18 presentation: day position and the customer's picture
+                   # (tests/test_presentation.py checks the picture says nothing of the type).
+                   "day", "look"}
 SETTINGS_KEYS = ("customer_type", "difficulty", "hint", "level_up")
 SPEC_14_FIELDS = {"run_id", "method", "round", "player_id", "seed", "settings", "decision",
                   "customer", "shelf", "questions", "asked_conditions", "recommended_shade_id",

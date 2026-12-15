@@ -1,66 +1,64 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from './api'
-import type { Card, CoachMemo, Config, PlayRecord, Result, Round } from './api'
+import type { Config, DaySummary, PlayRecord, RestartPlan, RestartScope, Result, Round } from './api'
 import { currentRoundId, loadRecords, playerId, saveRecords, setCurrentRoundId } from './storage'
+import Background from './components/Background'
+import ConfirmDialog from './components/ConfirmDialog'
+import Customer from './components/Customer'
+import DayClose from './components/DayClose'
+import { FoldedNote } from './components/ManagerNote'
+import ResultView from './components/ResultView'
+import Shelf from './components/Shelf'
+import Tester from './components/Tester'
+import TopBar from './components/TopBar'
+import { deciderName } from './components/labels'
 
-const DECIDER_NAMES: Record<string, string> = {
-  start: '시작 설정',
-  rule: '단순 코치',
-  ai: 'AI 코치',
-  fallback: '단순 코치(대체)',
-  random: '무작위',
-}
 const LOST_MESSAGE = '판이 끊겼어요. 새 판을 시작해 주세요'
 
-function yesNo(v: boolean) {
-  return v ? '예' : '아니요'
+// play: a customer at the counter (or the empty counter); result: the screen after a
+// recommendation; closing: the end-of-day settlement.
+type View = 'play' | 'result' | 'closing'
+
+function coachNote(config: Config | null) {
+  if (config === null) return ''
+  if (config.coach_method !== 'ai') return '점장: 단순 코치'
+  return config.ai?.ready ? `점장: AI · ${config.ai.note}` : '점장: AI (설정 없음, 단순 코치가 대신 정함)'
 }
 
-function SettingsLine({ memo }: { memo: CoachMemo }) {
-  const s = memo.settings
-  if (memo.decision.decided_by === 'start') {
-    return (
-      <ul>
-        <li>시작 설정</li>
-        <li>손님 유형: {s.customer_type}</li>
-        <li>난이도: {s.difficulty}</li>
-        <li>힌트: {yesNo(s.hint)}</li>
-      </ul>
-    )
+function span(rounds: number[]) {
+  return rounds.length === 1 ? `${rounds[0]}판` : `${rounds[0]}~${rounds[rounds.length - 1]}판`
+}
+
+// The confirmation text for a restart plan from the server (display only).
+function restartLines(plan: RestartPlan, openRound: boolean): string[] {
+  const lines: string[] = []
+  const removed = plan.removed_rounds
+  if (plan.scope === 'all') {
+    lines.push(removed.length
+      ? `이 브라우저의 기록 ${removed.length}판(${span(removed)})을 모두 지웁니다. 마감해 확정된 날의 기록도 지워집니다.`
+      : '지울 기록이 없습니다.')
+    if (openRound) lines.push('지금 응대 중인 손님도 지웁니다.')
+    lines.push('지운 기록은 되돌릴 수 없어요. 1일차 1번 손님부터 다시 시작합니다.')
+    return lines
   }
-  return (
-    <ul>
-      <li>손님 유형: {s.customer_type}</li>
-      <li>난이도: {s.difficulty}{s.level_up ? ' (한 단계 올림)' : ''}</li>
-      <li>힌트: {yesNo(s.hint)}</li>
-      <li>연습할 약점: {memo.decision.target_weakness}</li>
-      <li>정한 쪽: {DECIDER_NAMES[memo.decision.decided_by] ?? memo.decision.decided_by}</li>
-      {memo.decision.fallback_reason && (
-        <li>대체한 이유: {memo.decision.fallback_reason}</li>
-      )}
-      <li>이유: {memo.decision.reason}</li>
-    </ul>
-  )
+  lines.push(removed.length
+    ? `${plan.restart_day}일차에 진행한 ${removed.length}판(${span(removed)})을 지웁니다.`
+    : `${plan.restart_day}일차에 끝낸 판이 없어 지울 기록이 없습니다.`)
+  if (openRound) lines.push('지금 응대 중인 손님도 지웁니다.')
+  lines.push(plan.confirmed_days > 0
+    ? `마감해 확정된 ${plan.confirmed_days === 1 ? '1일차' : `1~${plan.confirmed_days}일차`} 기록(${plan.kept_rounds.length}판)은 그대로 남고, 점장은 그 기록만 보고 손님을 보냅니다.`
+    : '아직 마감해 확정된 날은 없습니다.')
+  lines.push(`${plan.restart_day}일차 1번 손님부터 다시 시작합니다.`)
+  return lines
 }
 
-function ShadeCard({ card, className, onClick, disabled }: {
-  card: Card
-  className: string
-  onClick?: () => void
-  disabled: boolean
-}) {
+function QuestionPips({ left, max }: { left: number; max: number }) {
   return (
-    <button type="button" className={`card ${className}`} onClick={onClick} disabled={disabled}>
-      <div className="chip" style={{ background: card.hex }} />
-      <div className="labels">
-        {Object.entries(card.labels).map(([cond, label]) => (
-          <span className="label" key={cond}>{label}</span>
-        ))}
-      </div>
-      <div>{card.brand}</div>
-      <div className="muted">{card.product_name}</div>
-      <div><b>{card.shade_name}</b></div>
-    </button>
+    <span className="pips" aria-label={`남은 질문 ${left}개`}>
+      {Array.from({ length: max }, (_, i) => (
+        <span key={i} className={i < left ? 'pip on' : 'pip'} aria-hidden="true" />
+      ))}
+    </span>
   )
 }
 
@@ -70,6 +68,9 @@ export default function App() {
   const [round, setRound] = useState<Round | null>(null)
   const [result, setResult] = useState<Result | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
+  const [summary, setSummary] = useState<DaySummary | null>(null)
+  const [view, setView] = useState<View>('play')
+  const [pendingRestart, setPendingRestart] = useState<RestartPlan | null>(null)
   const [lost, setLost] = useState(false)
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -97,6 +98,7 @@ export default function App() {
     setRound(null)
     setResult(null)
     setSelected(null)
+    setView('play')
     setLost(true)
   }
 
@@ -105,19 +107,25 @@ export default function App() {
     if (loaded === null) {
       setError('저장된 기록을 읽을 수 없어 새로 시작합니다 (원래 값은 따로 보관했습니다).')
     }
-    setRecords(loaded ?? [])
+    const recs = loaded ?? []
+    setRecords(recs)
     ;(async () => {
       try {
         setConfig(await api.config())
         const id = currentRoundId()
+        let open: Round | null = null
         if (id) {
           try {
-            setRound(await api.getRound(id))
+            open = await api.getRound(id)
+            setRound(open)
           } catch (e) {
             if (e instanceof ApiError && e.status === 404) roundLost()
             else throw e
           }
         }
+        const s = await api.daySummary(recs, open?.day.day)
+        setSummary(s)
+        if (open === null && s.closed) setView('closing')
       } catch (e) {
         setError(e instanceof Error ? e.message : String(e))
       } finally {
@@ -126,15 +134,18 @@ export default function App() {
     })()
   }, [])
 
-  const startNext = () =>
-    run(async () => {
-      const r = await api.newRound(playerId(), records)
-      setCurrentRoundId(r.round_id)
-      setRound(r)
-      setResult(null)
-      setSelected(null)
-      setLost(false)
-    })
+  async function begin(history: PlayRecord[]) {
+    const r = await api.newRound(playerId(), history)
+    setCurrentRoundId(r.round_id)
+    setRound(r)
+    setResult(null)
+    setSelected(null)
+    setLost(false)
+    setView('play')
+    setSummary(await api.daySummary(history, r.day.day))
+  }
+
+  const startNext = () => run(() => begin(records))
 
   const ask = (question: string) =>
     run(async () => {
@@ -152,156 +163,196 @@ export default function App() {
       setRecords(next)
       setCurrentRoundId(null)
       setResult(res)
+      setView('result')
+      setSummary(await api.daySummary(next, res.stage.day))
     })
 
-  const done = result !== null && round !== null && result.round_id === round.round_id
-  const askedQuestions = new Set(round?.asked.map((a) => a.question) ?? [])
-  const noQuestionsLeft = round !== null && round.asked.length >= round.max_questions
+  // Restart (SPEC 18.8): ask the server which rounds stay, show it, act only on confirm.
+  const askRestart = (scope: RestartScope) =>
+    run(async () => {
+      setPendingRestart(await api.restartPlan(scope, records))
+    })
 
-  function cardClass(card: Card) {
-    if (done && result) {
-      if (result.correct_shade_ids.includes(card.shade_id)) return 'correct'
-      if (card.shade_id === result.recommended_shade_id) return 'picked-wrong'
-      return ''
-    }
-    return card.shade_id === selected ? 'selected' : ''
+  const confirmRestart = () =>
+    run(async () => {
+      if (!pendingRestart) return
+      const keep = new Set(pendingRestart.kept_rounds)
+      const kept = records.filter((r) => keep.has(r.round))
+      saveRecords(kept)
+      setRecords(kept)
+      const openId = currentRoundId()
+      setCurrentRoundId(null)
+      if (openId) {
+        try {
+          await api.abandon(openId)
+        } catch (e) {
+          if (!(e instanceof ApiError && e.status === 404)) throw e  // already gone: fine
+        }
+      }
+      setRound(null)
+      setPendingRestart(null)
+      await begin(kept)
+    })
+
+  const openRound = round !== null && view === 'play'
+  const askedQuestions = new Set(round?.asked.map((a) => a.question) ?? [])
+  const questionsLeft = round ? round.max_questions - round.asked.length : 0
+  const selectedCard = round?.shelf.find((c) => c.shade_id === selected) ?? null
+
+  let dayLabel = ''
+  if (view === 'closing' && summary) dayLabel = `${summary.day}일차 마감`
+  else if (view === 'result' && result) {
+    dayLabel = `${result.stage.day}일차 · 손님 ${result.stage.customer_no}/${result.stage.customers_per_day} 결과`
+  } else if (round) dayLabel = `${round.day.day}일차 · 손님 ${round.day.customer_no}/${round.day.customers_per_day}`
+  else if (summary) {
+    const f = summary.following_round
+    dayLabel = `${f.day}일차 · 손님 ${f.customer_no}/${summary.customers_per_day} 대기`
   }
 
+  const lastLine = round && round.asked.length > 0
+    ? round.asked[round.asked.length - 1].answer
+    : round?.first_words
+
   return (
-    <main>
-      <h1>Beauty Counter Game</h1>
-      <p className="muted">
-        코치 방식: {config === null ? '…' : config.coach_method === 'ai' ? 'AI 코치' : '단순 코치'}
-        {config?.ai?.ready && ` — ${config.ai.note}`}
-      </p>
-      {config?.ai && !config.ai.ready && <p className="error">{config.ai.note}</p>}
-      {error && <p className="error">오류: {error}</p>}
+    <>
+      <Background />
+      <div className={view === 'result' ? 'app on-result' : 'app'}>
+        <TopBar
+          dayLabel={dayLabel}
+          sales={summary?.sales_units ?? null}
+          satisfaction={summary?.satisfaction_avg ?? null}
+          maxStars={summary?.max_stars ?? 3}
+          difficulty={openRound && round ? round.difficulty : null}
+          coachNote={coachNote(config)}
+          onRestartDay={() => askRestart('day')}
+          onRestartAll={() => askRestart('all')}
+          restartDisabled={busy || !ready}
+        />
+        {config?.ai && !config.ai.ready && <p className="banner error">{config.ai.note}</p>}
+        {error && <p className="banner error">오류: {error}</p>}
 
-      {round === null && (
-        <section>
-          {lost && <p className="error">{LOST_MESSAGE}</p>}
-          <button type="button" onClick={startNext} disabled={busy || !ready}>
-            {lost ? '새 판 시작' : records.length > 0 ? '다음 판' : '첫 판 시작'}
-          </button>
-        </section>
-      )}
+        {view === 'closing' && summary && (
+          <DayClose summary={summary} onNextDay={startNext} busy={busy} />
+        )}
 
-      {round && (
-        <>
-          <section>
-            <h2>{round.round}판 — 난이도 {round.difficulty}, 힌트 {round.hint_on ? '있음' : '없음'}</h2>
-            <p>손님: <span className="bubble">{round.first_words}</span></p>
-            {round.hint && <p className="hint">힌트: {round.hint}</p>}
+        {view === 'result' && result && round && (
+          <ResultView result={result} shelf={round.shelf} look={round.look} busy={busy}
+            onNext={startNext} onClose={() => setView('closing')} />
+        )}
+
+        {view === 'play' && round === null && (
+          <section className="idle">
+            {lost && <p className="error">{LOST_MESSAGE}</p>}
+            <p>카운터가 비어 있어요. 손님을 맞이해 볼까요?</p>
+            <button type="button" className="btn-primary" onClick={startNext} disabled={busy || !ready}>
+              {lost ? '새 판 시작' : records.length > 0 ? '다음 손님 맞이하기' : '첫 손님 맞이하기'}
+            </button>
           </section>
+        )}
 
-          <section>
-            <h2>질문 ({round.asked.length}/{round.max_questions})</h2>
-            <div className="questions">
-              {round.questions.map((q) => (
-                <button type="button" key={q} onClick={() => ask(q)}
-                  disabled={busy || done || askedQuestions.has(q) || noQuestionsLeft}>
-                  {q}
-                </button>
-              ))}
+        {openRound && round && (
+          <>
+            <div className="desk-row">
+              <FoldedNote />
             </div>
-            <ol>
-              {round.asked.map((qa) => (
-                <li key={qa.question}>
-                  <div>나: {qa.question}</div>
-                  <div>손님: <span className="bubble">{qa.answer}</span></div>
-                </li>
-              ))}
-            </ol>
-          </section>
 
-          <section>
-            <h2>진열대</h2>
-            <div className="shelf">
-              {round.shelf.map((card) => (
-                <ShadeCard key={card.shade_id} card={card}
-                  className={cardClass(card)} disabled={busy || done}
-                  onClick={() => setSelected(card.shade_id)} />
-              ))}
-            </div>
-            {!done && (
-              <p>
-                <button type="button" onClick={recommend} disabled={busy || selected === null}>
-                  고른 셰이드 추천하기
+            <div className="store">
+              <section className="counter" aria-label="카운터">
+                <div className="counter-scene">
+                  <Customer key={round.round_id} look={round.look} mood={null} />
+                  <div className="bubble" aria-live="polite">{lastLine}</div>
+                  <div className="counter-top" aria-hidden="true" />
+                </div>
+                {round.hint && <p className="hint-tag">힌트 · {round.hint}</p>}
+
+                <ol className="talk">
+                  <li className="talk-customer"><span className="who">손님</span>{round.first_words}</li>
+                  {round.asked.map((qa) => (
+                    <li key={qa.question} className="talk-pair">
+                      <div className="talk-me"><span className="who">나</span>{qa.question}</div>
+                      <div className="talk-customer"><span className="who">손님</span>{qa.answer}</div>
+                    </li>
+                  ))}
+                </ol>
+
+                <div className="ask">
+                  <div className="ask-head">
+                    <span>질문하기</span>
+                    <span className="ask-left">남은 질문 <QuestionPips left={questionsLeft} max={round.max_questions} /></span>
+                  </div>
+                  <div className="ask-buttons">
+                    {round.questions.map((q) => (
+                      <button type="button" key={q} className="ask-btn" onClick={() => ask(q)}
+                        disabled={busy || askedQuestions.has(q) || questionsLeft <= 0}>
+                        {q}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+
+              <Shelf cards={round.shelf} selected={selected} done={false} correctIds={[]}
+                pickedId={null} disabled={busy} onPick={setSelected} />
+
+              <Tester card={selectedCard}>
+                <button type="button" className="btn-primary wide" onClick={recommend}
+                  disabled={busy || selected === null}>
+                  이 색으로 추천하기
                 </button>
-              </p>
-            )}
-          </section>
-        </>
-      )}
+              </Tester>
+            </div>
+          </>
+        )}
 
-      {done && result && (
-        <>
-          <section>
-            <h2>결과: {result.score.total}점 {result.is_correct ? '(정답)' : '(오답)'}</h2>
+        {/* The result screen fits one laptop screen; the history list stays on the other screens. */}
+        {view !== 'result' && (
+        <details className="history">
+          <summary>지난 판 기록 (이 브라우저에 저장, {records.length}판)</summary>
+          {records.length === 0 ? <p className="muted">아직 끝난 판이 없습니다.</p> : (
             <table>
+              <thead>
+                <tr>
+                  <th>판</th><th>손님 유형</th><th>난이도</th><th>힌트</th><th>점수</th>
+                  <th>정답</th><th>어긴 조건</th><th>정한 쪽</th><th>이유</th>
+                </tr>
+              </thead>
               <tbody>
-                <tr><th>추천</th><td>{result.score.recommendation} / 60</td></tr>
-                <tr><th>질문</th><td>{result.score.questions} / 40</td></tr>
-                <tr><th>합계</th><td>{result.score.total} / 100</td></tr>
-                <tr><th>어긴 조건</th><td>{result.violated_conditions.join(', ') || '없음'}</td></tr>
-                <tr><th>물어본 조건</th><td>{result.asked_conditions.join(', ') || '없음'}</td></tr>
-                <tr><th>실수로 센 조건</th><td>{result.mistake_conditions.join(', ') || '없음'}</td></tr>
-                <tr>
-                  <th>손님의 숨은 조건</th>
-                  <td>
-                    {result.customer.type} —{' '}
-                    {Object.entries(result.customer.conditions).map(([c, v]) => `${c} ${v}`).join(', ')}
-                    {' '}(첫마디: {result.customer.first_words_condition})
-                  </td>
-                </tr>
-                <tr>
-                  <th>정답 셰이드</th>
-                  <td>
-                    {round?.shelf.filter((c) => result.correct_shade_ids.includes(c.shade_id))
-                      .map((c) => `${c.brand} ${c.shade_name}`).join(', ')}
-                    {' '}(진열대에서 초록 테두리, 내가 고른 오답은 빨간 테두리)
-                  </td>
-                </tr>
+                {[...records].reverse().map((h) => (
+                  <tr key={h.round}>
+                    <td>{h.round}</td>
+                    <td>{h.settings.customer_type}</td>
+                    <td>{h.settings.difficulty}</td>
+                    <td>{h.settings.hint ? '예' : '아니요'}</td>
+                    <td>{h.score.total} ({h.score.recommendation}+{h.score.questions})</td>
+                    <td>{h.is_correct ? 'O' : 'X'}</td>
+                    <td>{h.violated_conditions.join(', ') || '없음'}</td>
+                    <td>{deciderName(h.decision.decider)}</td>
+                    <td>{h.decision.reason}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
-          </section>
-          <section>
-            <h2>코치 메모: 이번 판({result.coach_memo.round}판)을 이렇게 정한 이유</h2>
-            <SettingsLine memo={result.coach_memo} />
-            <button type="button" onClick={startNext} disabled={busy}>다음 판</button>
-          </section>
-        </>
-      )}
-
-      <section>
-        <h2>지난 판 기록 (이 브라우저에 저장)</h2>
-        {records.length === 0 && <p className="muted">아직 끝난 판이 없습니다.</p>}
-        {records.length > 0 && (
-          <table>
-            <thead>
-              <tr>
-                <th>판</th><th>손님 유형</th><th>난이도</th><th>힌트</th><th>점수</th>
-                <th>정답</th><th>어긴 조건</th><th>정한 쪽</th><th>이유</th>
-              </tr>
-            </thead>
-            <tbody>
-              {[...records].reverse().map((h) => (
-                <tr key={h.round}>
-                  <td>{h.round}</td>
-                  <td>{h.settings.customer_type}</td>
-                  <td>{h.settings.difficulty}</td>
-                  <td>{yesNo(h.settings.hint)}</td>
-                  <td>{h.score.total} ({h.score.recommendation}+{h.score.questions})</td>
-                  <td>{h.is_correct ? 'O' : 'X'}</td>
-                  <td>{h.violated_conditions.join(', ') || '없음'}</td>
-                  <td>{DECIDER_NAMES[h.decision.decider] ?? h.decision.decider}</td>
-                  <td>{h.decision.reason}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          )}
+        </details>
         )}
-      </section>
-    </main>
+        {view !== 'result' && (
+          <footer className="credits">
+            손님 그림: Kenney “Modular Characters” (CC0) · 글꼴: Pretendard (SIL OFL 1.1)
+          </footer>
+        )}
+      </div>
+
+      {pendingRestart && (
+        <ConfirmDialog
+          title={pendingRestart.scope === 'all' ? '처음부터 다시하기' : '오늘 다시하기'}
+          lines={restartLines(pendingRestart, currentRoundId() !== null)}
+          confirmLabel={pendingRestart.scope === 'all' ? '모두 지우고 1일차부터' : `${pendingRestart.restart_day}일차 다시 시작`}
+          danger={pendingRestart.scope === 'all'}
+          busy={busy}
+          onConfirm={confirmRestart}
+          onCancel={() => setPendingRestart(null)}
+        />
+      )}
+    </>
   )
 }
