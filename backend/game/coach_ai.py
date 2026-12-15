@@ -20,6 +20,8 @@ Settings, from environment variables or the project's .env file (environment win
 Failures have a kind (trace["error_kind"]). The AI service being unavailable
 (STOP_KINDS: 429 after retries, timeout, connection, non-200, no settings) stops an
 experiment (experiments/runner.py); the web server falls back for every kind.
+Experiments first wait and retry an overloaded service (503) or a timeout
+(EXPERIMENT_UNAVAILABLE_WAITS); the web server does not wait (no such retries).
 """
 import json
 import logging
@@ -54,6 +56,10 @@ DEFAULT_TIMEOUT = 30.0     # seconds per HTTP request
 RATE_LIMIT_RETRIES = 2     # 429 -> retry at most twice
 RETRY_WAITS = (1.0, 2.0)   # seconds before retry 1 and 2 (a Retry-After header wins, up to the cap)
 MAX_RETRY_WAIT = 5.0
+# 503 (overloaded) or timeout: experiments wait this long before retry 1, 2, 3, then stop.
+# The web server passes no waits, so it falls back at once (a player cannot wait minutes).
+EXPERIMENT_UNAVAILABLE_WAITS = (30.0, 120.0, 300.0)
+RETRY_STATUS = 503
 MAX_CALLS = 2              # per decision: 1, or 2 when the tool is used
 TEMPERATURE = 0
 
@@ -421,8 +427,12 @@ def finish_trace(trace, valid, invalid_reasons):
 
 
 class AICoach:
-    def __init__(self, config, transport=None, sleep=time.sleep, clock=time.monotonic):
+    def __init__(self, config, transport=None, sleep=time.sleep, clock=time.monotonic,
+                 unavailable_waits=()):
+        """unavailable_waits: seconds to wait before each retry after a 503 or a timeout
+        (experiments: EXPERIMENT_UNAVAILABLE_WAITS). Empty: no retry, fail at once."""
         self.config = config
+        self.unavailable_waits = tuple(unavailable_waits)
         self._client = httpx.Client(transport=transport, timeout=config.timeout)
         self._sleep = sleep
         self._clock = clock
@@ -479,17 +489,23 @@ class AICoach:
             f.write(line + "\n")
 
     def _post(self, messages, trace, transcript_id, call_no):
-        """One AI call (with up to two retries on 429). Returns the answer text."""
+        """One AI call. Returns the answer text.
+
+        429: up to RATE_LIMIT_RETRIES retries after short waits. 503 or timeout: one retry
+        after each of self.unavailable_waits (none by default). The two budgets are separate.
+        """
         body = {"model": self.config.model, "messages": messages, "temperature": TEMPERATURE}
         if self.config.json_mode:
             body["response_format"] = {"type": "json_object"}
         headers = {"Authorization": f"Bearer {self.config.api_key}"}
         url = f"{self.config.base_url}/chat/completions"
         trace["ai_calls"] += 1
-        for attempt in range(RATE_LIMIT_RETRIES + 1):
+        attempt = rate_retries = unavailable_retries = 0
+        while True:
+            attempt += 1
             self._pace()
             trace["http_requests"] += 1
-            entry = {"transcript_id": transcript_id, "call": call_no, "attempt": attempt + 1,
+            entry = {"transcript_id": transcript_id, "call": call_no, "attempt": attempt,
                      "request": body}
             started = self._clock()
             try:
@@ -497,7 +513,12 @@ class AICoach:
             except httpx.TimeoutException:
                 entry.update(error="시간 초과", elapsed_ms=self._ms(started))
                 self._write_transcript(entry)
-                raise CallFailed(TIMEOUT, f"AI 응답 없음: {self.config.timeout:g}초 시간 초과")
+                if unavailable_retries < len(self.unavailable_waits):
+                    self._sleep(self.unavailable_waits[unavailable_retries])
+                    unavailable_retries += 1
+                    continue
+                raise CallFailed(TIMEOUT, f"AI 응답 없음: {self.config.timeout:g}초 시간 초과"
+                                 + self._retried(unavailable_retries))
             except httpx.HTTPError as exc:
                 entry.update(error=type(exc).__name__, elapsed_ms=self._ms(started))
                 self._write_transcript(entry)
@@ -505,19 +526,28 @@ class AICoach:
             entry.update(status=resp.status_code, response=resp.text, elapsed_ms=self._ms(started))
             self._write_transcript(entry)
             if resp.status_code == 429:
-                if attempt < RATE_LIMIT_RETRIES:
-                    self._sleep(self._retry_wait(resp, attempt))
+                if rate_retries < RATE_LIMIT_RETRIES:
+                    self._sleep(self._retry_wait(resp, rate_retries))
+                    rate_retries += 1
                     continue
                 raise CallFailed(RATE_LIMIT, f"AI 한도 초과(429)가 {RATE_LIMIT_RETRIES + 1}번 이어짐")
+            if resp.status_code == RETRY_STATUS and unavailable_retries < len(self.unavailable_waits):
+                self._sleep(self.unavailable_waits[unavailable_retries])
+                unavailable_retries += 1
+                continue
             if resp.status_code != 200:
                 trace["raw_response"] = self._secret(resp.text[:2000])
-                raise CallFailed(HTTP_STATUS, f"AI 오류 응답: HTTP {resp.status_code}")
+                raise CallFailed(HTTP_STATUS, f"AI 오류 응답: HTTP {resp.status_code}"
+                                 + self._retried(unavailable_retries))
             try:
                 return resp.json()["choices"][0]["message"]["content"]
             except (ValueError, KeyError, IndexError, TypeError):
                 trace["raw_response"] = self._secret(resp.text[:2000])
                 raise CallFailed(BAD_FORMAT, "AI 응답 형식이 chat completions가 아님")
-        raise AssertionError("unreachable")
+
+    @staticmethod
+    def _retried(n):
+        return f" ({n}번 기다렸다 다시 요청해도 같음)" if n else ""
 
     def _pace(self):
         """Wait so two HTTP requests are at least config.min_interval seconds apart."""

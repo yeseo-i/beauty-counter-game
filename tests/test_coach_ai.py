@@ -352,6 +352,96 @@ def test_fallback_when_ai_unavailable_and_not_stopping(monkeypatch, script, conf
     assert d["ai_original"] is None
 
 
+# --- experiments wait and retry a 503 or a timeout (30 s, 2 min, 5 min), then stop ----
+
+WAITS = list(coach_ai.EXPERIMENT_UNAVAILABLE_WAITS)
+
+
+def experiment_decision(monkeypatch, fake, sleeps):
+    coach = AICoach(CONFIG, transport=fake.transport, sleep=sleeps.append,
+                    unavailable_waits=coach_ai.EXPERIMENT_UNAVAILABLE_WAITS)
+    monkeypatch.setitem(runner.METHODS, "ai_coach", runner.ai_method(coach))
+    return runner.run_custom_session("ai_coach", 1, "t", rounds=2, start_difficulty="보통",
+                                     user_for_round=lambda n, r: "A", player="p")[1]
+
+
+def test_experiment_waits_are_30s_2min_5min():
+    assert coach_ai.EXPERIMENT_UNAVAILABLE_WAITS == (30.0, 120.0, 300.0)
+
+
+@pytest.mark.parametrize("failure", [503, httpx.ReadTimeout("no answer")])
+@pytest.mark.parametrize("failures", [1, 2, 3])
+def test_experiment_retries_503_and_timeout_then_succeeds(monkeypatch, failure, failures):
+    sleeps = []
+    fake = FakeLLM(script=[failure] * failures + [j(GOOD)])
+    rec = experiment_decision(monkeypatch, fake, sleeps)
+    t = rec["decision"]["ai_trace"]
+    assert rec["decision"]["decider"] == "ai" and t["error_kind"] is None
+    assert sleeps == WAITS[:failures]
+    assert t["ai_calls"] == 1 and t["http_requests"] == failures + 1 == len(fake.requests)
+
+
+@pytest.mark.parametrize("failure,words,kind", [
+    (503, "HTTP 503", coach_ai.HTTP_STATUS),
+    (httpx.ReadTimeout("no answer"), "시간 초과", coach_ai.TIMEOUT),
+])
+def test_experiment_stops_after_three_retries(monkeypatch, failure, words, kind):
+    sleeps = []
+    fake = FakeLLM(script=[failure] * 4)
+    with pytest.raises(runner.ExperimentStopped, match=f"{words}.*3번 기다렸다"):
+        experiment_decision(monkeypatch, fake, sleeps)
+    assert sleeps == WAITS and len(fake.requests) == 4
+    assert kind in coach_ai.STOP_KINDS
+
+
+def test_experiment_retry_budget_is_shared_by_503_and_timeout(monkeypatch):
+    sleeps = []
+    fake = FakeLLM(script=[503, httpx.ReadTimeout("x"), 503, httpx.ReadTimeout("x")])
+    with pytest.raises(runner.ExperimentStopped, match="시간 초과"):
+        experiment_decision(monkeypatch, fake, sleeps)
+    assert sleeps == WAITS and len(fake.requests) == 4
+
+
+def test_experiment_429_keeps_its_own_short_retries(monkeypatch):
+    sleeps = []
+    fake = FakeLLM(script=[429, 503, 429, j(GOOD)])
+    rec = experiment_decision(monkeypatch, fake, sleeps)
+    assert rec["decision"]["decider"] == "ai" and sleeps == [1.0, 30.0, 2.0]
+
+
+@pytest.mark.parametrize("failure,words", [(500, "HTTP 500"),
+                                           (httpx.ConnectError("down"), "연결 실패")])
+def test_experiment_does_not_retry_other_failures(monkeypatch, failure, words):
+    sleeps = []
+    fake = FakeLLM(script=[failure, j(GOOD)])
+    with pytest.raises(runner.ExperimentStopped, match=words):
+        experiment_decision(monkeypatch, fake, sleeps)
+    assert sleeps == [] and len(fake.requests) == 1
+
+
+def test_experiment_coach_from_settings_waits_server_coach_does_not(monkeypatch):
+    for name, value in (("LLM_BASE_URL", "http://x/v1"), ("LLM_MODEL", "m"),
+                        ("LLM_API_KEY", FAKE_KEY)):
+        monkeypatch.setenv(name, value)
+    assert runner.LazyAICoach().coach.unavailable_waits == coach_ai.EXPERIMENT_UNAVAILABLE_WAITS
+    assert AICoach.from_env().unavailable_waits == ()   # what backend/app.py makes
+
+
+@pytest.mark.parametrize("failure", [503, httpx.ReadTimeout("no answer")])
+def test_server_falls_back_at_once_on_503_and_timeout(tmp_path, failure):
+    sleeps = []
+    fake = FakeLLM(script=[failure, j(GOOD)])
+    coach = AICoach(CONFIG, transport=fake.transport, sleep=sleeps.append)   # as from_env()
+    app = create_app(coach_method="ai", ai_coach=coach, records_dir=tmp_path / "records",
+                     static_dir=tmp_path / "no_dist")
+    p = Player(TestClient(app))
+    p.play()
+    *_, res = p.play()
+    memo = res["coach_memo"]["decision"]
+    assert memo["decided_by"] == "fallback"
+    assert sleeps == [] and len(fake.requests) == 1
+
+
 @pytest.mark.parametrize("script,words", [
     ([j(dict(GOOD, difficulty="최상"))], "보기 밖의 답"),
     (['{"customer_type": '], "JSON으로 읽지 못함"),

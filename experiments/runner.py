@@ -6,8 +6,8 @@ coach view of the rounds so far (backend.game.coach.coach_view): play data only.
 Methods are chosen by name from METHODS. "ai_coach" is the AI coach (SPEC 11.5),
 built from LLM_* settings (environment or .env) the first time it is used. Its
 answers outside the options (and broken JSON) fall back to the rule coach and are
-counted (11.3). If the AI service is unavailable (429 after retries, timeout, ...)
-the experiment stops; finished sessions are saved and the same command resumes
+counted (11.3). A 503 or timeout is retried after 30 s, 2 min and 5 min. If the
+AI service is still unavailable (429 after retries, timeout, ...) the experiment stops; finished sessions are saved and the same command resumes
 (experiments/sessions.py). AI requests and responses go to
 experiments/runs/<run id>_ai_transcript.jsonl.
 
@@ -57,7 +57,12 @@ class Method:
 class LazyAICoach:
     """The AI coach for experiments, made from LLM_* settings on first use."""
 
-    def __init__(self, factory=coach_ai.AICoach.from_env):
+    def __init__(self, factory=None):
+        """factory() -> AICoach. Default: from LLM_* settings, waiting and retrying on
+        503 or timeout (coach_ai.EXPERIMENT_UNAVAILABLE_WAITS) before the run stops."""
+        if factory is None:
+            factory = lambda: coach_ai.AICoach.from_env(
+                unavailable_waits=coach_ai.EXPERIMENT_UNAVAILABLE_WAITS)
         self._factory = factory
         self._coach = None
 
