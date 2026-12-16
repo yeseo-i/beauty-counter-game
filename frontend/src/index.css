@@ -518,6 +518,38 @@ button:disabled { cursor: default; }
 .scorebars-axis span { flex: 1; text-align: center; }
 .scorebars-scale { margin-top: 2px; }
 
+/* SPEC 18.11: the manager's journal, a letter on ruled paper with an airmail edge. */
+.letter {
+  position: relative;
+  max-width: 820px;
+  margin: 0 0 22px;
+  padding: 24px 30px 16px;
+  background: #fffaf0;
+  border: 1px solid #e6dccb;
+  border-radius: 2px;
+  box-shadow: 0 6px 14px rgba(60, 45, 20, 0.08);
+}
+.letter::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 6px;
+  background: repeating-linear-gradient(135deg,
+    var(--accent) 0 12px, transparent 12px 18px, #3d5a80 18px 30px, transparent 30px 36px);
+}
+.letter-head { font-size: 13px; font-weight: 700; color: var(--ink-soft); }
+.letter-body {
+  margin: 8px 0 0;
+  font-size: 18px;
+  line-height: 1.8;
+  background-image: repeating-linear-gradient(transparent 0 calc(1.8em - 1px), #eadfcd calc(1.8em - 1px) 1.8em);
+}
+.letter-wait { color: var(--ink-soft); font-size: 16px; }
+.letter-sign { margin: 10px 0 0; text-align: right; font-weight: 700; }
+.letter-sign.auto { color: var(--ink-soft); font-weight: 600; }
+
 .dayclose-notes { margin-top: 22px; }
 .dayclose-notes h3 { font-size: 20px; margin-bottom: 10px; }
 .day-table { border-collapse: collapse; width: 100%; font-size: 14px; }

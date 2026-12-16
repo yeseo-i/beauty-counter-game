@@ -107,6 +107,15 @@ export type DaySummary = {
   following_round: { round: number; day: number; customer_no: number }
 }
 
+// SPEC 18.11: the manager's journal of a closed day (written by the server, AI or code).
+export type DayJournal = {
+  day: number
+  text: string
+  by: 'ai' | 'auto'
+  signature: string               // "AI 점장" or "점장 메모(자동)"
+  fallback_reason: string | null
+}
+
 // While a round is open the server sends only difficulty and the hint (SPEC 14.3).
 export type Round = {
   round_id: string
@@ -196,4 +205,6 @@ export const api = {
     call<RestartPlan>('POST', '/api/restart/plan', { scope, history }),
   daySummary: (history: PlayRecord[], day?: number) =>
     call<DaySummary>('POST', '/api/day/summary', day === undefined ? { history } : { history, day }),
+  dayJournal: (history: PlayRecord[], day: number) =>
+    call<DayJournal>('POST', '/api/day/journal', { history, day }),
 }

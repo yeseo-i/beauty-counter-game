@@ -22,6 +22,10 @@ coach (SPEC 11.5) decides from LLM_* settings (environment or .env). Without the
 the server still starts and the rule coach decides every round as a fallback;
 /api/config and the coach memo say so. The key is never sent to the browser.
 
+The end-of-day journal (SPEC 18.11, backend/game/day_journal.py) is separate from the
+coach: its own prompt, at most one AI call per day, never used for a decision. With
+COACH_METHOD=rule or without settings it is a code-made memo.
+
 The built screen (frontend/dist) is served at /, so one server opens the whole game.
 
 Run (one server):  scripts/start.sh            -> http://localhost:8000
@@ -41,7 +45,7 @@ from fastapi.responses import PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field
 
-from .game import coach_ai, coach_rule, presentation
+from .game import coach_ai, coach_rule, day_journal, presentation
 from .game.coach import (
     CUSTOMER_TYPE_OPTIONS,
     DECIDER_AI,
@@ -84,6 +88,7 @@ SEED_LIMIT = 2 ** 31
 # Decided here (not in SPEC): limits that keep one server safe with many players.
 MAX_OPEN_ROUNDS = 1000      # open rounds kept in memory; the oldest is dropped beyond this
 MAX_HISTORY_ROUNDS = 1000   # finished rounds a browser may send with a new-round request
+MAX_JOURNALS = 1000         # day journals kept in memory (SPEC 18.11); the oldest is dropped
 ROUND_NOT_FOUND = "round not found"  # the screen shows "판이 끊겼어요..." for this 404
 DECIDERS = (DECIDER_START, DECIDER_AI, DECIDER_RULE, DECIDER_FALLBACK, DECIDER_RANDOM)  # SPEC 14.1
 
@@ -176,6 +181,12 @@ class DayRound(PastRound):
 class DaySummaryBody(BaseModel):
     history: list[DayRound] = Field(default_factory=list, max_length=MAX_HISTORY_ROUNDS)
     day: int | None = Field(default=None, ge=1)
+
+
+class DayJournalBody(BaseModel):
+    """SPEC 18.11: the browser's finished rounds and the closed day to write about."""
+    history: list[PastRound] = Field(default_factory=list, max_length=MAX_HISTORY_ROUNDS)
+    day: int = Field(ge=1)
 
 
 class RestartBody(BaseModel):
@@ -288,12 +299,15 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
 
     open_rounds = {}          # round id -> OpenRound, oldest first
     lock = threading.Lock()   # requests run in a thread pool
+    journals = {}             # SPEC 18.11: facts text -> journal, oldest first
+    journal_locks = {}        # facts text -> lock, so one day's journal calls the AI once
 
     app = FastAPI(title="Perfect Match")
     app.state.coach_method = method_name
     app.state.ai_coach = ai
     app.state.plays_file = plays_file
     app.state.open_rounds = open_rounds
+    app.state.journals = journals
 
     def decide(history, seed, round_no):
         """Settings and decision for round `round_no` (SPEC 11, 12)."""
@@ -467,10 +481,8 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
         check_rounds_in_order(history)
         return presentation.restart_plan(history, body.scope)
 
-    @app.post("/api/day/summary")
-    def day_summary(body: DaySummaryBody):
-        """SPEC 18.6: a day's numbers from the browser's finished rounds (code only)."""
-        history = [h.model_dump() for h in body.history]
+    def check_day_history(history):
+        """Finished rounds sent for a day screen (SPEC 18.6, 18.11): in order, consistent."""
         check_rounds_in_order(history)
         shades = load_shades()
         for h in history:
@@ -481,10 +493,45 @@ def create_app(records_dir=None, coach_method=None, new_seed=None, static_dir=No
                 raise HTTPException(422, f"score total out of range in round {h['round']}")
             if h["is_correct"] != (not h["violated_conditions"]):  # SPEC 8.3, 18.3
                 raise HTTPException(422, f"is_correct and violated conditions disagree in round {h['round']}")
+
+    @app.post("/api/day/summary")
+    def day_summary(body: DaySummaryBody):
+        """SPEC 18.6: a day's numbers from the browser's finished rounds (code only)."""
+        history = [h.model_dump() for h in body.history]
+        check_day_history(history)
         last_day = presentation.day_of(len(history) + 1)[0]
         if body.day is not None and body.day > last_day:
             raise HTTPException(422, f"day {body.day} has not started")
         return presentation.day_summary(history, body.day)
+
+    @app.post("/api/day/journal")
+    def day_journal_route(body: DayJournalBody):
+        """SPEC 18.11: the manager's journal of one closed day. Not the coach.
+
+        At most one AI call per day's facts: the answer is kept in memory and given again
+        for the same facts (the browser also keeps it, so a reload does not ask again).
+        """
+        history = [h.model_dump() for h in body.history]
+        check_day_history(history)
+        try:
+            facts = day_journal.day_facts(history, body.day)
+        except day_journal.DayNotClosed as exc:
+            raise HTTPException(422, str(exc))
+        key = day_journal.render_facts(facts)
+        with lock:
+            day_lock = journal_locks.setdefault(key, threading.Lock())
+        with day_lock:
+            with lock:
+                if key in journals:
+                    return journals[key]
+            made = day_journal.write_journal(facts, ai)
+            with lock:
+                journals[key] = made
+                while len(journals) > MAX_JOURNALS:
+                    old = next(iter(journals))
+                    journals.pop(old)
+                    journal_locks.pop(old, None)
+            return made
 
     # Any other /api path is a JSON 404 from the API, never a file from the screen.
     @app.api_route("/api/{rest:path}", methods=["GET", "POST", "PUT", "PATCH", "DELETE"],

@@ -1,5 +1,5 @@
 // The browser's own storage (localStorage): player id, finished rounds, open round id.
-import type { PlayRecord } from './api'
+import type { DayJournal, PlayRecord } from './api'
 
 const KEY_PLAYER = 'beautyCounter.playerId'
 const KEY_RECORDS = 'beautyCounter.records'
@@ -50,6 +50,34 @@ export function currentRoundId(): string | null {
 export function setCurrentRoundId(id: string | null) {
   if (id === null) localStorage.removeItem(KEY_CURRENT)
   else localStorage.setItem(KEY_CURRENT, id)
+}
+
+// SPEC 18.11: day journals already written, so a reload does not ask the server again.
+// Keyed by the day and the seeds of that day's rounds: a day played again ("오늘 다시하기")
+// has new rounds and so a new key.
+const KEY_JOURNALS = 'beautyCounter.journals'
+const MAX_JOURNALS = 60
+
+function loadJournals(): Record<string, DayJournal> {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(KEY_JOURNALS) ?? '{}')
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {}
+  } catch {
+    return {}
+  }
+}
+
+export function loadJournal(key: string): DayJournal | null {
+  return loadJournals()[key] ?? null
+}
+
+export function saveJournal(key: string, journal: DayJournal) {
+  const all = loadJournals()
+  delete all[key]
+  all[key] = journal
+  const keys = Object.keys(all)
+  for (const old of keys.slice(0, Math.max(0, keys.length - MAX_JOURNALS))) delete all[old]
+  localStorage.setItem(KEY_JOURNALS, JSON.stringify(all))
 }
 
 // Which screen this tab was on: a reload goes back to the game, a new visit (new tab)

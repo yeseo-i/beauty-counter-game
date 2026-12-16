@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from './api'
-import type { Config, DaySummary, PlayRecord, RestartPlan, RestartScope, Result, Round } from './api'
+import type { Config, DayJournal, DaySummary, PlayRecord, RestartPlan, RestartScope, Result, Round } from './api'
 import {
-  currentRoundId, loadRecords, playerId, rememberScreen, saveRecords, setCurrentRoundId, wasInGame,
+  currentRoundId, loadJournal, loadRecords, playerId, rememberScreen, saveJournal, saveRecords,
+  setCurrentRoundId, wasInGame,
 } from './storage'
 import Background from './components/Background'
 import ConfirmDialog from './components/ConfirmDialog'
@@ -30,6 +31,33 @@ function coachNote(config: Config | null) {
   if (config.coach_method !== 'ai') return '점장: 단순 코치'
   return config.ai?.ready ? `점장: AI · ${config.ai.note}` : '점장: AI (설정 없음, 단순 코치가 대신 정함)'
 }
+
+// SPEC 18.11: the journal of a closed day is asked for once. The key is the day and the
+// seeds of that day's rounds (the server's summary says which rounds belong to the day).
+function journalKey(summary: DaySummary, records: PlayRecord[]): string | null {
+  const seedOf = new Map(records.map((r) => [r.round, r.seed]))
+  const seeds = summary.rounds.map((r) => seedOf.get(r.round))
+  if (seeds.some((s) => s === undefined)) return null
+  return `${summary.day}:${seeds.join(',')}`
+}
+
+// One request per key even if the screen asks twice at once (e.g. React StrictMode).
+const journalRequests = new Map<string, Promise<DayJournal>>()
+
+function requestJournal(key: string, records: PlayRecord[], day: number): Promise<DayJournal> {
+  let p = journalRequests.get(key)
+  if (!p) {
+    p = api.dayJournal(records, day).then((j) => {
+      saveJournal(key, j)   // kept in the browser: a reload shows it without asking again
+      return j
+    })
+    journalRequests.set(key, p)
+    p.catch(() => journalRequests.delete(key))  // a failed request may be tried again later
+  }
+  return p
+}
+
+type JournalState = { journal: DayJournal | null; failed: boolean }
 
 function span(rounds: number[]) {
   return rounds.length === 1 ? `${rounds[0]}판` : `${rounds[0]}~${rounds[rounds.length - 1]}판`
@@ -88,6 +116,7 @@ export default function App() {
   const [result, setResult] = useState<Result | null>(null)
   const [selected, setSelected] = useState<string | null>(null)
   const [summary, setSummary] = useState<DaySummary | null>(null)
+  const [journals, setJournals] = useState<Record<string, JournalState>>({})  // asked this visit
   // A reload inside the game stays in the game (SPEC 18.8); a new visit opens the start screen.
   const [view, setView] = useState<View>(() => (wasInGame() ? 'play' : 'start'))
   const [pendingRestart, setPendingRestart] = useState<PendingRestart | null>(null)
@@ -157,6 +186,20 @@ export default function App() {
       }
     })()
   }, [])
+
+  // SPEC 18.11: the journal of the closed day on the settlement screen. A journal kept in
+  // the browser is shown as is; otherwise it is asked for once.
+  const dayKey = view === 'closing' && summary?.closed ? journalKey(summary, records) : null
+  const storedJournal = dayKey === null ? null : loadJournal(dayKey)
+  useEffect(() => {
+    if (dayKey === null || storedJournal !== null || !summary) return
+    let live = true
+    requestJournal(dayKey, records, summary.day).then(
+      (j) => { if (live) setJournals((m) => ({ ...m, [dayKey]: { journal: j, failed: false } })) },
+      () => { if (live) setJournals((m) => ({ ...m, [dayKey]: { journal: null, failed: true } })) },
+    )
+    return () => { live = false }
+  }, [dayKey, storedJournal, summary, records])
 
   async function begin(history: PlayRecord[]) {
     const r = await api.newRound(playerId(), history)
@@ -320,7 +363,10 @@ export default function App() {
         {error && <p className="banner error">오류: {error}</p>}
 
         {view === 'closing' && summary && (
-          <DayClose summary={summary} onNextDay={startNext} busy={busy} />
+          <DayClose summary={summary}
+            journal={storedJournal ?? (dayKey ? journals[dayKey]?.journal ?? null : null)}
+            journalFailed={storedJournal === null && dayKey !== null && (journals[dayKey]?.failed ?? false)}
+            onNextDay={startNext} busy={busy} />
         )}
 
         {view === 'result' && result && round && (

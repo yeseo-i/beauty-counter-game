@@ -1,5 +1,6 @@
 // End-of-day settlement (SPEC 18.6). Every number is from /api/day/summary.
-import type { DaySummary } from '../api'
+// The manager's journal on top (SPEC 18.11) is from /api/day/journal; shown as given.
+import type { DayJournal, DaySummary } from '../api'
 import Stars from './Stars'
 import { deciderName, weaknessName } from './labels'
 
@@ -27,8 +28,34 @@ function ScoreBars({ summary }: { summary: DaySummary }) {
   )
 }
 
-export default function DayClose({ summary, onNextDay, busy }: {
+function JournalLetter({ day, journal, failed }: {
+  day: number
+  journal: DayJournal | null
+  failed: boolean
+}) {
+  return (
+    <article className="letter" aria-label="점장의 마감 일지">
+      <div className="letter-head">
+        {day}일차 · {journal?.by === 'auto' ? '점장의 마감 메모' : 'AI 점장의 마감 일지'}
+      </div>
+      {journal ? (
+        <>
+          <p className="letter-body">{journal.text}</p>
+          <p className={journal.by === 'ai' ? 'letter-sign' : 'letter-sign auto'}>— {journal.signature}</p>
+        </>
+      ) : (
+        <p className="letter-body letter-wait">
+          {failed ? '일지를 불러오지 못했어요. 새로고침하면 다시 받아 와요.' : '점장이 일지를 쓰고 있어요…'}
+        </p>
+      )}
+    </article>
+  )
+}
+
+export default function DayClose({ summary, journal, journalFailed, onNextDay, busy }: {
   summary: DaySummary
+  journal: DayJournal | null
+  journalFailed: boolean
   onNextDay: () => void
   busy: boolean
 }) {
@@ -40,6 +67,8 @@ export default function DayClose({ summary, onNextDay, busy }: {
           {summary.day + 1}일차 시작
         </button>
       </header>
+
+      <JournalLetter day={summary.day} journal={journal} failed={journalFailed} />
 
       <div className="dayclose-figures">
         <div className="figure">
