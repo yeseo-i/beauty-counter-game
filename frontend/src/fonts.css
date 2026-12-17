@@ -1,5 +1,6 @@
 /* Galmuri11 (Korean pixel font, SIL OFL 1.1, by Lee Minseo), from the npm package.
-   Licence copy: public/licenses/Galmuri-OFL-1.1.txt. Used on the start screen, the "게임 방법" window and the receipt header "PERFECT MATCH". */
+   Licence copy: public/licenses/Galmuri-OFL-1.1.txt. Used on the start screen, the "게임 방법" window, every button and
+   box title (--px-font), and the receipt header "PERFECT MATCH". */
 @font-face {
   font-family: 'Galmuri11';
   src: url('../node_modules/galmuri/dist/Galmuri11.woff2') format('woff2');

@@ -440,7 +440,7 @@ export default function App() {
 
                 <div className="ask">
                   <div className="ask-head">
-                    <span>질문하기</span>
+                    <span className="ask-title">질문하기</span>
                     <span className="ask-left">남은 질문 <QuestionPips left={questionsLeft} max={round.max_questions} /></span>
                   </div>
                   <div className="ask-buttons">
