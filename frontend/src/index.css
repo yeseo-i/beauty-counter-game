@@ -227,6 +227,13 @@ button:disabled { cursor: default; }
   border-radius: var(--radius) var(--radius) 0 0;
   overflow: hidden;
 }
+.backdrop {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
 .counter-top {
   position: absolute;
   left: 0;

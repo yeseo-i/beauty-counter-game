@@ -6,6 +6,7 @@
 // Everything shown comes from the server's result.
 import type { Card, Look, QuestionFeedback, Result } from '../api'
 import Customer from './Customer'
+import CounterBackdrop from './CounterBackdrop'
 import ManagerNote from './ManagerNote'
 import Receipt from './Receipt'
 import Stars from './Stars'
@@ -69,6 +70,7 @@ export default function ResultView({ result, shelf, look, busy, onNext, onClose 
     <div className="result">
       <section className="reaction" aria-label="손님 반응">
         <div className="counter-scene reaction-scene">
+          <CounterBackdrop />
           <Customer look={look} mood={st.reaction.mood} />
           <div className="bubble bubble-reaction" aria-live="polite">{st.reaction.line}</div>
           <div className="counter-top" aria-hidden="true" />

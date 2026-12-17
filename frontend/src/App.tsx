@@ -8,6 +8,7 @@ import {
 import Background from './components/Background'
 import ConfirmDialog from './components/ConfirmDialog'
 import Customer from './components/Customer'
+import CounterBackdrop from './components/CounterBackdrop'
 import DayClose from './components/DayClose'
 import { FoldedNote } from './components/ManagerNote'
 import ResultView from './components/ResultView'
@@ -393,6 +394,7 @@ export default function App() {
             <div className="store">
               <section className="counter" aria-label="카운터">
                 <div className="counter-scene">
+                  <CounterBackdrop />
                   <Customer key={round.round_id} look={round.look} mood={null} />
                   <div className="bubble" aria-live="polite">{lastLine}</div>
                   <div className="counter-top" aria-hidden="true" />
