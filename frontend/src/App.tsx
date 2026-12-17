@@ -361,6 +361,7 @@ export default function App() {
   return (
     <>
       <Background />
+      <WaitNote show={waitingNext} />
       <div className={view === 'result' ? 'app on-result' : 'app'}>
         <TopBar
           dayLabel={dayLabel}
@@ -398,7 +399,6 @@ export default function App() {
                 aria-busy={waitingNext}>
                 {lost ? '새 판 시작' : records.length > 0 ? '다음 손님 맞이하기' : '첫 손님 맞이하기'}
               </button>
-              <WaitNote show={waitingNext} />
             </div>
           </section>
         )}

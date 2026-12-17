@@ -2,7 +2,6 @@
 // The manager's journal on top (SPEC 18.11) is from /api/day/journal; shown as given.
 import type { DayJournal, DaySummary } from '../api'
 import Stars from './Stars'
-import WaitNote from './WaitNote'
 import { deciderName, weaknessName } from './labels'
 
 function ScoreBars({ summary }: { summary: DaySummary }) {
@@ -66,7 +65,6 @@ export default function DayClose({ summary, journal, journalFailed, onNextDay, b
       <header className="dayclose-head">
         <h2>{summary.day}일차 마감 정산</h2>
         <div className="dayclose-next">
-          <WaitNote show={waiting} />
           <button type="button" className="btn-primary" onClick={onNextDay} disabled={busy}
             aria-busy={waiting}>
             {summary.day + 1}일차 시작

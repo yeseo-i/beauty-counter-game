@@ -744,31 +744,55 @@ button:disabled { cursor: default; }
 .customer.react-unsure .bob { animation: tilt 700ms ease-in-out; }
 .customer.react-disappointed .bob { animation: droop 700ms ease-out forwards; }
 
-/* waiting for the next customer (WaitNote) */
-.wait-note {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--ink-soft);
+/* waiting for the next customer (WaitNote): a manager's note card in the middle */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
   white-space: nowrap;
 }
-.wait-note:empty { display: none; }
-.wait-dots { display: inline-flex; gap: 3px; }
-.wait-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: wait-dot 1s ease-in-out infinite; }
+.wait-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  display: grid;
+  place-items: center;
+  background: rgba(43, 38, 34, 0.16);
+  animation: wait-in 220ms ease-out 250ms both;
+}
+.wait-card {
+  position: relative;
+  min-width: 380px;
+  padding: 30px 40px 26px;
+  text-align: center;
+  background: rgba(251, 239, 196, 0.94);
+  color: var(--note-ink);
+  border-radius: 2px;
+  box-shadow: 0 1px 0 #e2d39f, 0 14px 34px rgba(60, 45, 20, 0.18);
+  transform: rotate(-0.6deg);
+}
+.wait-card-head { font-size: 13px; font-weight: 700; color: #7a6847; margin-bottom: 10px; }
+.wait-card-text { margin: 0 0 16px; font-size: 24px; font-weight: 700; letter-spacing: -0.01em; }
+.wait-dots { display: inline-flex; gap: 6px; }
+.wait-dots i { width: 9px; height: 9px; border-radius: 50%; background: var(--accent); animation: wait-dot 1s ease-in-out infinite; }
 .wait-dots i:nth-child(2) { animation-delay: 0.15s; }
 .wait-dots i:nth-child(3) { animation-delay: 0.3s; }
 @keyframes wait-dot {
   0%, 100% { opacity: 0.25; transform: translateY(0); }
-  40% { opacity: 1; transform: translateY(-2px); }
+  40% { opacity: 1; transform: translateY(-3px); }
+}
+@keyframes wait-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
 }
 .dayclose-next, .idle-next { display: flex; align-items: center; gap: 14px; }
 
 @media (prefers-reduced-motion: reduce) {
   .customer .emotion-wrap, .customer .bob { animation: none !important; }
   .wait-dots i { animation: none; opacity: 0.7; }
+  .wait-overlay { animation-duration: 1ms; }
 }
 
 /* --- narrower screens -------------------------------------------------------------- */
