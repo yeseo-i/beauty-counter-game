@@ -2,12 +2,13 @@ import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from './api'
 import type { Config, DayJournal, DaySummary, PlayRecord, RestartPlan, RestartScope, Result, Round } from './api'
 import {
-  currentRoundId, loadJournal, loadRecords, playerId, rememberScreen, saveJournal, saveRecords,
-  setCurrentRoundId, wasInGame,
+  currentRoundId, isFirstVisit, loadJournal, loadRecords, markGuideSeen, playerId, rememberScreen,
+  saveJournal, saveRecords, setCurrentRoundId, wasInGame,
 } from './storage'
 import Background from './components/Background'
 import ConfirmDialog from './components/ConfirmDialog'
 import Customer from './components/Customer'
+import HowToPlay from './components/HowToPlay'
 import CounterBackdrop from './components/CounterBackdrop'
 import WaitNote from './components/WaitNote'
 import DayClose from './components/DayClose'
@@ -122,6 +123,7 @@ export default function App() {
   // A reload inside the game stays in the game (SPEC 18.8); a new visit opens the start screen.
   const [view, setView] = useState<View>(() => (wasInGame() ? 'play' : 'start'))
   const [pendingRestart, setPendingRestart] = useState<PendingRestart | null>(null)
+  const [howTo, setHowTo] = useState(() => !wasInGame() && isFirstVisit())  // "게임 방법" window
   const [lost, setLost] = useState(false)
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
@@ -157,6 +159,8 @@ export default function App() {
     setView((v) => (v === 'start' ? v : 'play'))
     setLost(true)
   }
+
+  useEffect(() => { if (howTo) markGuideSeen() }, [howTo])
 
   useEffect(() => {
     rememberScreen(view === 'start' ? 'start' : 'game')
@@ -312,6 +316,8 @@ export default function App() {
     continueLabel = summary.closed ? `${summary.day}일차 마감 정산부터` : `${f.day}일차 ${f.customer_no}번째 손님`
   }
 
+  const guide = howTo && <HowToPlay onClose={() => setHowTo(false)} />
+
   const openRound = round !== null && view === 'play'
   const askedQuestions = new Set(round?.asked.map((a) => a.question) ?? [])
   const questionsLeft = round ? round.max_questions - round.asked.length : 0
@@ -351,9 +357,11 @@ export default function App() {
     return (
       <>
         <StartScreen canContinue={ready && hasProgress} continueLabel={continueLabel}
-          busy={busy || !ready} onFresh={startFresh} onContinue={continueGame} />
+          busy={busy || !ready} onFresh={startFresh} onContinue={continueGame}
+          onHowTo={() => setHowTo(true)} />
         {error && <p className="start-error">오류: {error}</p>}
         {dialog}
+        {guide}
       </>
     )
   }
@@ -373,6 +381,7 @@ export default function App() {
           onRestartDay={() => askRestart('day')}
           onRestartAll={() => askRestart('all')}
           onStartScreen={() => setView('start')}
+          onHowTo={() => setHowTo(true)}
           restartDisabled={busy || !ready}
         />
         {config?.ai && !config.ai.ready && <p className="banner error">{config.ai.note}</p>}
@@ -497,6 +506,7 @@ export default function App() {
       </div>
 
       {dialog}
+      {guide}
     </>
   )
 }

@@ -1,7 +1,7 @@
 import Stars from './Stars'
 
 export default function TopBar({ dayLabel, sales, satisfaction, maxStars, difficulty, coachNote,
-  onRestartDay, onRestartAll, onStartScreen, restartDisabled }: {
+  onRestartDay, onRestartAll, onStartScreen, onHowTo, restartDisabled }: {
   dayLabel: string
   sales: number | null
   satisfaction: number | null
@@ -11,6 +11,7 @@ export default function TopBar({ dayLabel, sales, satisfaction, maxStars, diffic
   onRestartDay: () => void
   onRestartAll: () => void
   onStartScreen: () => void
+  onHowTo: () => void
   restartDisabled: boolean
 }) {
   return (
@@ -50,6 +51,9 @@ export default function TopBar({ dayLabel, sales, satisfaction, maxStars, diffic
           </button>
           <button type="button" className="btn-link" onClick={onStartScreen} disabled={restartDisabled}>
             시작 화면
+          </button>
+          <button type="button" className="btn-plain" onClick={onHowTo}>
+            게임 방법
           </button>
         </div>
       </div>

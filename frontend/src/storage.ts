@@ -52,6 +52,18 @@ export function setCurrentRoundId(id: string | null) {
   else localStorage.setItem(KEY_CURRENT, id)
 }
 
+// "게임 방법" opens by itself once, for someone new to this browser: not shown before and
+// nothing played yet. Restarting from the beginning does not bring it back.
+const KEY_GUIDE = 'beautyCounter.guideSeen'
+
+export function isFirstVisit(): boolean {
+  return [KEY_GUIDE, KEY_RECORDS, KEY_CURRENT].every((k) => localStorage.getItem(k) === null)
+}
+
+export function markGuideSeen() {
+  localStorage.setItem(KEY_GUIDE, '1')
+}
+
 // SPEC 18.11: day journals already written, so a reload does not ask the server again.
 // Keyed by the day and the seeds of that day's rounds: a day played again ("오늘 다시하기")
 // has new rounds and so a new key.

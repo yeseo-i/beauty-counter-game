@@ -1,15 +1,16 @@
 // The start screen: a pixel-art shop front with the game's name on the sign; the short
-// introduction, the two start buttons and the three steps stand on the sidewalk in front
+// introduction, the two start buttons, the three steps and the "게임 방법" button stand on the sidewalk in front
 // of the door. Which buttons work and what "continue" points to come from App (records in
 // the browser, the server's day summary).
 import PixelShop from './PixelShop'
 
-export default function StartScreen({ canContinue, continueLabel, busy, onFresh, onContinue }: {
+export default function StartScreen({ canContinue, continueLabel, busy, onFresh, onContinue, onHowTo }: {
   canContinue: boolean
   continueLabel: string | null
   busy: boolean
   onFresh: () => void
   onContinue: () => void
+  onHowTo: () => void
 }) {
   return (
     <main className="start">
@@ -40,6 +41,7 @@ export default function StartScreen({ canContinue, continueLabel, busy, onFresh,
               <li><span className="px-num">2</span>질문 3번</li>
               <li><span className="px-num">3</span>진열대에서 추천</li>
             </ol>
+            <button type="button" className="px-btn px-btn-small" onClick={onHowTo}>게임 방법</button>
           </div>
         </div>
       </div>
