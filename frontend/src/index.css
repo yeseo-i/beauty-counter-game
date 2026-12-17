@@ -470,7 +470,7 @@ button:disabled { cursor: default; }
 .result .note-reason { font-size: 20px; line-height: 1.4; }
 .result .note-sent { font-size: 17px; }
 .result .note-who { font-size: 18px; }
-.result-next { flex: 1; display: flex; justify-content: flex-end; padding-bottom: 7px; }
+.result-next { flex: 1; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-end; gap: 8px; padding-bottom: 7px; }
 .result-next .btn-primary { padding: 11px 30px; font-size: 16px; white-space: nowrap; }
 
 .feedback { background: var(--paper); border: 1px solid var(--line); border-radius: var(--radius); padding: 10px 16px 12px; }
@@ -744,8 +744,31 @@ button:disabled { cursor: default; }
 .customer.react-unsure .bob { animation: tilt 700ms ease-in-out; }
 .customer.react-disappointed .bob { animation: droop 700ms ease-out forwards; }
 
+/* waiting for the next customer (WaitNote) */
+.wait-note {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.wait-note:empty { display: none; }
+.wait-dots { display: inline-flex; gap: 3px; }
+.wait-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: wait-dot 1s ease-in-out infinite; }
+.wait-dots i:nth-child(2) { animation-delay: 0.15s; }
+.wait-dots i:nth-child(3) { animation-delay: 0.3s; }
+@keyframes wait-dot {
+  0%, 100% { opacity: 0.25; transform: translateY(0); }
+  40% { opacity: 1; transform: translateY(-2px); }
+}
+.dayclose-next, .idle-next { display: flex; align-items: center; gap: 14px; }
+
 @media (prefers-reduced-motion: reduce) {
   .customer .emotion-wrap, .customer .bob { animation: none !important; }
+  .wait-dots i { animation: none; opacity: 0.7; }
 }
 
 /* --- narrower screens -------------------------------------------------------------- */

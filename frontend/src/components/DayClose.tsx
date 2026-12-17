@@ -2,6 +2,7 @@
 // The manager's journal on top (SPEC 18.11) is from /api/day/journal; shown as given.
 import type { DayJournal, DaySummary } from '../api'
 import Stars from './Stars'
+import WaitNote from './WaitNote'
 import { deciderName, weaknessName } from './labels'
 
 function ScoreBars({ summary }: { summary: DaySummary }) {
@@ -52,20 +53,25 @@ function JournalLetter({ day, journal, failed }: {
   )
 }
 
-export default function DayClose({ summary, journal, journalFailed, onNextDay, busy }: {
+export default function DayClose({ summary, journal, journalFailed, onNextDay, busy, waiting }: {
   summary: DaySummary
   journal: DayJournal | null
   journalFailed: boolean
   onNextDay: () => void
   busy: boolean
+  waiting: boolean
 }) {
   return (
     <section className="dayclose" aria-label="마감 정산">
       <header className="dayclose-head">
         <h2>{summary.day}일차 마감 정산</h2>
-        <button type="button" className="btn-primary" onClick={onNextDay} disabled={busy}>
-          {summary.day + 1}일차 시작
-        </button>
+        <div className="dayclose-next">
+          <WaitNote show={waiting} />
+          <button type="button" className="btn-primary" onClick={onNextDay} disabled={busy}
+            aria-busy={waiting}>
+            {summary.day + 1}일차 시작
+          </button>
+        </div>
       </header>
 
       <JournalLetter day={summary.day} journal={journal} failed={journalFailed} />

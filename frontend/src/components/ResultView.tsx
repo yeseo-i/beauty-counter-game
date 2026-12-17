@@ -6,6 +6,7 @@
 // Everything shown comes from the server's result.
 import type { Card, Look, QuestionFeedback, Result } from '../api'
 import Customer from './Customer'
+import WaitNote from './WaitNote'
 import CounterBackdrop from './CounterBackdrop'
 import ManagerNote from './ManagerNote'
 import Receipt from './Receipt'
@@ -56,11 +57,12 @@ function FeedbackLine({ f }: { f: QuestionFeedback }) {
   )
 }
 
-export default function ResultView({ result, shelf, look, busy, onNext, onClose }: {
+export default function ResultView({ result, shelf, look, busy, waiting, onNext, onClose }: {
   result: Result
   shelf: Card[]
   look: Look
   busy: boolean
+  waiting: boolean
   onNext: () => void
   onClose: () => void
 }) {
@@ -106,12 +108,14 @@ export default function ResultView({ result, shelf, look, busy, onNext, onClose 
       <div className="desk-cell">
         <Receipt result={result} shelf={shelf} />
         <div className="result-next">
+          <WaitNote show={waiting} />
           {st.closes_day ? (
             <button type="button" className="btn-primary" onClick={onClose} disabled={busy}>
               마감 정산 보기
             </button>
           ) : (
-            <button type="button" className="btn-primary" onClick={onNext} disabled={busy}>
+            <button type="button" className="btn-primary" onClick={onNext} disabled={busy}
+              aria-busy={waiting}>
               다음 손님
             </button>
           )}

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from './api'
 import type { Config, DayJournal, DaySummary, PlayRecord, RestartPlan, RestartScope, Result, Round } from './api'
 import {
@@ -9,6 +9,7 @@ import Background from './components/Background'
 import ConfirmDialog from './components/ConfirmDialog'
 import Customer from './components/Customer'
 import CounterBackdrop from './components/CounterBackdrop'
+import WaitNote from './components/WaitNote'
 import DayClose from './components/DayClose'
 import { FoldedNote } from './components/ManagerNote'
 import ResultView from './components/ResultView'
@@ -124,9 +125,13 @@ export default function App() {
   const [lost, setLost] = useState(false)
   const [ready, setReady] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [waitingNext, setWaitingNext] = useState(false)  // the next customer is being picked
+  const acting = useRef(false)  // one request at a time, even before `busy` re-renders
   const [error, setError] = useState<string | null>(null)
 
   async function run(action: () => Promise<void>) {
+    if (acting.current) return
+    acting.current = true
     setBusy(true)
     setError(null)
     try {
@@ -138,6 +143,7 @@ export default function App() {
         setError(e instanceof Error ? e.message : String(e))
       }
     } finally {
+      acting.current = false
       setBusy(false)
     }
   }
@@ -213,7 +219,15 @@ export default function App() {
     setSummary(await api.daySummary(history, r.day.day))
   }
 
-  const startNext = () => run(() => begin(records))
+  const startNext = () =>
+    run(async () => {
+      setWaitingNext(true)
+      try {
+        await begin(records)
+      } finally {
+        setWaitingNext(false)
+      }
+    })
 
   const ask = (question: string) =>
     run(async () => {
@@ -367,11 +381,11 @@ export default function App() {
           <DayClose summary={summary}
             journal={storedJournal ?? (dayKey ? journals[dayKey]?.journal ?? null : null)}
             journalFailed={storedJournal === null && dayKey !== null && (journals[dayKey]?.failed ?? false)}
-            onNextDay={startNext} busy={busy} />
+            onNextDay={startNext} busy={busy} waiting={waitingNext} />
         )}
 
         {view === 'result' && result && round && (
-          <ResultView result={result} shelf={round.shelf} look={round.look} busy={busy}
+          <ResultView result={result} shelf={round.shelf} look={round.look} busy={busy} waiting={waitingNext}
             onNext={startNext} onClose={() => setView('closing')} />
         )}
 
@@ -379,9 +393,13 @@ export default function App() {
           <section className="idle">
             {lost && <p className="error">{LOST_MESSAGE}</p>}
             <p>카운터가 비어 있어요. 손님을 맞이해 볼까요?</p>
-            <button type="button" className="btn-primary" onClick={startNext} disabled={busy || !ready}>
-              {lost ? '새 판 시작' : records.length > 0 ? '다음 손님 맞이하기' : '첫 손님 맞이하기'}
-            </button>
+            <div className="idle-next">
+              <button type="button" className="btn-primary" onClick={startNext} disabled={busy || !ready}
+                aria-busy={waitingNext}>
+                {lost ? '새 판 시작' : records.length > 0 ? '다음 손님 맞이하기' : '첫 손님 맞이하기'}
+              </button>
+              <WaitNote show={waitingNext} />
+            </div>
           </section>
         )}
 
